@@ -138,6 +138,20 @@ relaunch → note still there. Nothing else works yet, on purpose.
      title `<input>` + mount `@joplin/editor` CodeMirror editor directly
      with minimal props; debounce-save via the two commands; load on
      start. No Redux, no lib models, no sidebar/settings/sync.
+
+Implementation notes (deviations, recorded 2026-12-20 on
+`phase-1-skeleton`): persistence is implemented with scoped Rust
+`std::fs` commands (`note_save`/`note_load`/`note_list`, id-validated,
+app-data `notes/` only) instead of `tauri-plugin-fs` — fewer blind
+config risks, same throwaway status. The editor is CodeMirror 6 from
+the standalone `@codemirror/*` packages (pinned to the versions in
+`packages/editor/package.json`), not yet `@joplin/editor`, and the
+skeleton installs its own npm deps because joining the root Yarn
+workspace from CI proved fragile (npm runs the root `husky && gulp build`
+postinstall). Proper workspace integration is deferred to Phase 2.
+App icons are Joplin's own (`Assets/LinuxIcons/256x256.png` →
+`icons/icon.png`, `Assets/ImageSources/Joplin.ico` → `icons/icon.ico`)
+since tauri-build requires both even for a debug `cargo build`.
 2. Build wiring: `bundleJs` browser variant emitting `build/` static
    assets (html/css/js) that Tauri serves; `yarn workspace @joplin/app-tauri start`
    runs Tauri dev. Fallback if esbuild browser bundle fights Node-isms:
