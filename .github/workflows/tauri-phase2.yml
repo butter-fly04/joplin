@@ -3,8 +3,7 @@ name: Tauri Phase 2 (data layer)
 # Fast iteration workflow (2026-12-20): Ubuntu-only by default.
 # Windows/macOS release builds run only on manual dispatch with
 # full_matrix=true. Speed measures vs. the original matrix version:
-#  - one Yarn install per job with --mode=skip-build (no Electron
-#    download / node-gyp native builds / husky postinstall)
+#  - one Yarn install per job (Ubuntu only; Win/mac by dispatch)
 #  - .yarn/cache + Rust target caches across runs
 #  - build job type-builds only the packages the bundle imports
 #    (full `yarn tsc` remains in the check job)
@@ -63,10 +62,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/app-tauri/src-tauri
-      - name: Yarn install (retry, skip-build)
+      - name: Yarn install (retry)
         shell: bash
         run: |
-          for i in 1 2 3; do yarn install --mode=skip-build && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
       - name: Build all workspaces (tsc)
         run: yarn tsc
       - name: Jest — Tauri drivers
@@ -104,10 +103,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/app-tauri/src-tauri
-      - name: Yarn install (retry, skip-build)
+      - name: Yarn install (retry)
         shell: bash
         run: |
-          for i in 1 2 3; do yarn install --mode=skip-build && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
       - name: Type-build packages the bundle imports
         run: yarn workspaces foreach --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
       # Standalone install for the Tauri API/esbuild shims the bundler
@@ -161,10 +160,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/app-tauri/src-tauri
-      - name: Yarn install (retry, skip-build)
+      - name: Yarn install (retry)
         shell: bash
         run: |
-          for i in 1 2 3; do yarn install --mode=skip-build && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
       - name: Type-build packages the bundle imports
         run: yarn workspaces foreach --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
       - name: Install app-tauri standalone deps
