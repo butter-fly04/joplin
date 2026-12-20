@@ -163,15 +163,17 @@ export const execFile = makeFn('child_process.execFile');
 export const execSync = makeFn('child_process.execSync');
 
 // ---- stream --------------------------------------------------------------
-export class Readable extends EventEmitter {
+export class Stream extends EventEmitter {
 	public pipe(_dest: any) {
 		return _dest;
 	}
+	public setEncoding(_e: string) { return this; }
 	public resume() { return this; }
 	public pause() { return this; }
-	public setEncoding(_e: string) { return this; }
 }
-export class Writable extends EventEmitter {
+export class Readable extends Stream {
+}
+export class Writable extends Stream {
 	public write(_chunk: any) { return true; }
 	public end() { return this; }
 }
@@ -341,7 +343,7 @@ const defaultExport: any = {
 	readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, createWriteStream, promises,
 	createServer, request, get, connect, createConnection, Server, Socket,
 	spawn, exec, execFile, execSync,
-	Readable, Writable, Transform, PassThrough, pipeline, finished,
+	Stream, Readable, Writable, Transform, PassThrough, pipeline, finished,
 	promisify, format, inspect, deprecate, debuglog, types, inherits,
 	randomBytes, randomUUID, createHash, createHmac, timingSafeEqual,
 	setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate,

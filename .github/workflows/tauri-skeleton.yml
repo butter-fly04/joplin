@@ -10,10 +10,10 @@ on:
     paths:
       - 'packages/app-tauri/**'
       - '.github/workflows/tauri-skeleton.yml'
-  pull_request:
-    paths:
-      - 'packages/app-tauri/**'
-      - '.github/workflows/tauri-skeleton.yml'
+  # The Phase 1 matrix workflow used to also run on every PR touching
+  # packages/app-tauri (duplicating the Ubuntu-only Phase 2 workflow on
+  # all three OSes). PR builds now go through tauri-phase2.yml only;
+  # use workflow_dispatch for a full Phase 1 matrix run when needed.
   workflow_dispatch:
 
 jobs:
