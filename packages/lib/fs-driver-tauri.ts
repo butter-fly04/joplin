@@ -137,7 +137,7 @@ export default class FsDriverTauri extends FsDriverBase {
 		this.handles_.delete(handle);
 	}
 
-	public async readFile(path: string, encoding = 'utf8') {
+	public async readFile(path: string, encoding = 'utf8'): Promise<any> {
 		await this.appendQueue_;
 		if (encoding === 'Buffer' || encoding === 'buffer') {
 			const base64 = await this.call_<string>('fs_read_base64', { path });
