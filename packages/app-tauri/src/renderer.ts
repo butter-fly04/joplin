@@ -79,6 +79,16 @@ async function main() {
 
 	// ---- dynamic imports from here on (bridge must be in place) ----
 	const shim = (await import('@joplin/lib/shim')).default;
+
+	// Assign a preliminary FS driver BEFORE importing shim-init-tauri:
+	// evaluating that module's import graph must never observe the
+	// default shim.fsDriver() ("Not implemented: fsDriver"). The init
+	// function below replaces it with its own instance right after.
+	const { default: FsDriverTauri } = await import('@joplin/lib/fs-driver-tauri');
+	const prelimDriver = new FsDriverTauri((cmd: string, args?: Record<string, unknown>) => invoke(cmd, args));
+	shim.fsDriver_ = prelimDriver;
+	shim.fsDriver = () => prelimDriver;
+
 	const { default: shimInitTauri } = await import('@joplin/lib/shim-init-tauri');
 
 	(window as any).React = React;
@@ -101,6 +111,13 @@ async function main() {
 	});
 
 	const fsDriver = shim.fsDriver();
+
+	// Electron's main process creates the profile dir at startup
+	// (main.ts mkdirpSync) — the Tauri entry must do the same before
+	// the DB/log files are opened under it.
+	await invoke('fs_mkdir_all', { path: profileDir }).catch((error) => {
+		console.warn(`Could not create profile dir ${profileDir}:`, error);
+	});
 
 	const Logger = (await import('@joplin/utils/Logger')).default;
 	Logger.fsDriver_ = fsDriver;
@@ -148,9 +165,17 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
+main().catch(async (error) => {
 	console.error('Fatal error in Tauri renderer:', error);
-	const message = `Failed to start Joplin (Tauri Phase 2 renderer):\n\n${error?.message ?? error}`;
+	const detail = error?.stack ?? error?.message ?? String(error);
+	const message = `Failed to start Joplin (Tauri Phase 2 renderer):\n\n${detail}`;
+	try {
+		const paths = await invoke<{ homeDir: string }>('app_paths');
+		const fatalLogPath = `${paths.homeDir}/.config/joplin-desktop/tauri-fatal.log`;
+		await invoke('fs_write_text', { path: fatalLogPath, content: message });
+	} catch {
+		// Best effort only.
+	}
 	try {
 		document.body.innerHTML = `<pre style="white-space:pre-wrap;padding:16px;font-family:monospace">${message}</pre>`;
 	} catch {
