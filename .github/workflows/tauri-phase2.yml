@@ -51,8 +51,9 @@ jobs:
           node-version: 24
       - uses: ./.github/workflows/shared/install-yarn
       - name: Yarn install (with retry)
+        shell: bash
         run: |
-          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+          for i in 1 2 3; do YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
       - name: Build all workspaces (tsc)
         run: yarn tsc
       - name: Jest — Tauri drivers
@@ -84,8 +85,17 @@ jobs:
       - uses: ./.github/workflows/shared/install-yarn
 
       - name: Yarn install (with retry)
+        shell: bash
         run: |
-          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+          for i in 1 2 3; do YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+
+      - name: Upload updated yarn.lock (Ubuntu build job)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yarn-lock-updated
+          path: yarn.lock
+          if-no-files-found: warn
 
       - name: Build all workspaces (tsc)
         run: yarn tsc

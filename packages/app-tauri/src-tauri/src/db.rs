@@ -49,7 +49,7 @@ fn to_sqlite(value: &JsonValue) -> rusqlite::types::Value {
 fn err_string(e: rusqlite::Error) -> String {
     match &e {
         rusqlite::Error::SqliteFailure(ffi, _) => {
-            format!("{}: {}", ffi.code, e)
+            format!("{:?}: {}", ffi.code, e)
         }
         _ => e.to_string(),
     }
