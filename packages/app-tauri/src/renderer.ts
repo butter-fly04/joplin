@@ -47,7 +47,7 @@ const reportFatal = async (label: string, detail: unknown) => {
 	let text: string;
 	try {
 		text = detail instanceof Error
-			? (detail.stack ?? detail.message)
+			? `${detail.message ?? String(detail)}\n${detail.stack ?? ''}`
 			: typeof detail === 'string' ? detail : JSON.stringify(detail);
 	} catch {
 		text = String(detail);
