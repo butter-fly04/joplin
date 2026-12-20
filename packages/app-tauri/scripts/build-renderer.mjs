@@ -63,6 +63,10 @@ const aliasPlugin = {
 			if (nodeBuiltins.has(base)) {
 				return { path: join(stubsDir, 'node.ts') };
 			}
+			// Catch-all for remaining node:* builtins (node:console, ...).
+			if (raw.startsWith('node:')) {
+				return { path: join(stubsDir, 'node.ts') };
+			}
 			if (['sqlite3', 'onnxruntime-node', 'sharp', 'canvas', '@huggingface/transformers'].includes(p)) {
 				return { path: join(stubsDir, 'empty.ts') };
 			}

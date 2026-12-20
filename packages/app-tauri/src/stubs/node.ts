@@ -265,6 +265,14 @@ export const isRegExp = (v: any) => v instanceof RegExp;
 export const isPromise = (v: any) => !!v && typeof v.then === 'function';
 export const isPrimitive = (v: any) => v === null || (typeof v !== 'object' && typeof v !== 'function');
 export const isUint8Array = (v: any) => v instanceof Uint8Array;
+export class Console {
+	public log(..._args: any[]) {}
+	public info(..._args: any[]) {}
+	public warn(..._args: any[]) {}
+	public error(..._args: any[]) {}
+	public debug(..._args: any[]) {}
+}
+export const console = globalThis.console;
 export const createInterface = makeFn('readline.createInterface');
 export const parseQuery = (s: string) => Object.fromEntries(new URLSearchParams(s));
 export const stringifyQuery = (o: any) => new URLSearchParams(o).toString();
