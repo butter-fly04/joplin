@@ -108,7 +108,7 @@ jobs:
         run: |
           for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
       - name: Type-build packages the bundle imports
-        run: yarn workspaces foreach --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
+        run: yarn workspaces foreach --worktree --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
       # Standalone install for the Tauri API/esbuild shims the bundler
       # needs locally (same root-manifest trick as the skeleton job).
       - name: Install app-tauri standalone deps
@@ -165,7 +165,7 @@ jobs:
         run: |
           for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
       - name: Type-build packages the bundle imports
-        run: yarn workspaces foreach --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
+        run: yarn workspaces foreach --worktree --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
       - name: Install app-tauri standalone deps
         shell: bash
         run: |

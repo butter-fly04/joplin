@@ -66,6 +66,6 @@ describe('TauriDatabaseDriver', () => {
 		const { driver } = makeDriver(() => null);
 		await expect(driver.loadExtension('/some/ext.so')).rejects.toThrow(/not available/);
 		expect(() => driver.lastInsertId()).toThrow('NOT IMPLEMENTED');
-		expect(() => driver.selectOne('SELECT ?', { named: 1 } as any)).toThrow(/named parameters/);
+		await expect(driver.selectOne('SELECT ?', { named: 1 } as any)).rejects.toThrow(/named parameters/);
 	});
 });

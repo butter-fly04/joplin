@@ -16,8 +16,7 @@
   "scripts": {
     "build:frontend": "node scripts/build-frontend.mjs",
     "build:renderer": "node scripts/build-renderer.mjs",
-    "start": "npm run build:frontend && cargo run --release --manifest-path src-tauri/Cargo.toml",
-    "build": "npm run build:frontend && cargo build --release --manifest-path src-tauri/Cargo.toml"
+    "start": "npm run build:frontend && cargo run --release --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@codemirror/commands": "6.10.3",
