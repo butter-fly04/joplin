@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font-family: sans-serif; }
+#app { display: flex; height: 100vh; }
+#sidebar { width: 240px; border-right: 1px solid #ddd; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+#new-note { padding: 8px; cursor: pointer; }
+.note-item { display: block; width: 100%; text-align: left; padding: 8px; background: none; border: 1px solid transparent; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-item.active { background: #eef2ff; border-color: #c7d2fe; }
+.note-item.empty { cursor: default; color: #888; }
+#main { flex: 1; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+#note-title { font-size: 20px; padding: 6px 2px; border: none; border-bottom: 1px solid #ddd; outline: none; }
+#editor { flex: 1; border: 1px solid #ddd; }
+#editor .cm-editor { height: 100%; }
+#status { color: #666; font-size: 12px; min-height: 16px; }
