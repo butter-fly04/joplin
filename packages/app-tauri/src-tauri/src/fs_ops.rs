@@ -205,10 +205,9 @@ pub fn fs_read_dir(path: String) -> Result<Vec<DirEntryJson>, String> {
 
 #[tauri::command]
 pub fn fs_set_timestamp(path: String, mtime_ms: i64) -> Result<(), String> {
-    let sec = mtime_ms.div_euclid(1000);
-    let nsec = (mtime_ms.rem_euclid(1000) * 1_000_000) as u32;
-    filetime::set_file_mtime(&path, filetime::FileTime::from_unix_time(sec, nsec))
-        .map_err(|e| e.to_string())
+    let modified = std::time::UNIX_EPOCH + std::time::Duration::from_millis(mtime_ms.max(0) as u64);
+    let times = std::fs::FileTimes::new().set_modified(modified);
+    std::fs::set_times(&path, times).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

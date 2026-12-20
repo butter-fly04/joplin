@@ -58,10 +58,12 @@ export default class FsDriverTauri extends FsDriverBase {
 
 	// Best-effort sync append (ENEX importer): enqueued in order, and
 	// reads/writes through this driver wait for the queue to drain.
-	public appendFileSync(path: string, content: string) {
+	public appendFileSync(path: string, content: string): void {
 		this.appendQueue_ = this.appendQueue_
-			.then(() => this.call_('fs_append_text', { path, content }))
-			.catch(() => undefined);
+			.then(async (): Promise<void> => {
+				await this.call_('fs_append_text', { path, content });
+			})
+			.catch((): void => undefined);
 	}
 
 	public async writeFile(path: string, content: string | Uint8Array, encoding = 'base64') {

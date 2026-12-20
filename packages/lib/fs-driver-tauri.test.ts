@@ -54,7 +54,7 @@ describe('FsDriverTauri', () => {
 		});
 		await driver.writeFile('/a', 'hello', 'utf8');
 		expect(calls[0]).toEqual(['fs_write_text', { path: '/a', content: 'hello' }]);
-		await driver.writeFile('/a', new Uint8Array([104, 105]), 'buffer');
+		await driver.writeFile('/a', new Uint8Array([104, 105]) as any, 'buffer');
 		expect(calls[1][0]).toBe('fs_write_base64');
 		expect(Buffer.from(calls[1][1].contentBase64, 'base64').toString()).toBe('hi');
 		expect(await driver.readFile('/a', 'utf8')).toBe('text');

@@ -72,7 +72,7 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 			} catch {
 				// Clipboard permission/format unavailable.
 			}
-			return { formats, text, html: clipOptions?.html ? text : undefined, image: undefined };
+			return { formats, text, html: clipOptions?.html ? text : undefined, image: undefined as undefined };
 		},
 		write: async (data: any) => {
 			if (data.text) await globalThis.navigator.clipboard.writeText(data.text);
@@ -131,7 +131,7 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 		if (!uploadOptions?.path) throw new Error('uploadBlob: source file path is missing');
 		const data = await fsDriver.readFile(uploadOptions.path, 'Buffer');
 		const formData = new FormData();
-		const blob = new Blob([data as Uint8Array]);
+		const blob = new Blob([data as any]);
 		formData.append(uploadOptions.fieldName ?? 'file', blob, uploadOptions.path.split('/').pop());
 		for (const [key, value] of Object.entries(uploadOptions.fields ?? {})) {
 			formData.append(key, String(value));
@@ -153,10 +153,10 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 
 	// No OS keychain in Phase 2: behave like keytar-less Linux Joplin.
 	shim.keytar = () => ({
-		setPassword: async () => undefined,
-		getPassword: async () => null,
-		deletePassword: async () => undefined,
-	}) as any;
+		setPassword: async (): Promise<void> => undefined,
+		getPassword: async (): Promise<string | null> => null,
+		deletePassword: async (): Promise<void> => undefined,
+	});
 
 	if (options.restartApp) {
 		shim.restartApp = () => options.restartApp();

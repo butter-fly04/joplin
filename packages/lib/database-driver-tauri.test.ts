@@ -43,7 +43,7 @@ describe('TauriDatabaseDriver', () => {
 
 	test('selectOne converts a null row to undefined and bytes to arrays', async () => {
 		const { driver, calls } = makeDriver(() => null);
-		const row = await driver.selectOne('SELECT data FROM t WHERE data = ?', [new Uint8Array([1, 2, 3])]);
+		const row = await driver.selectOne('SELECT data FROM t WHERE data = ?', [new Uint8Array([1, 2, 3]) as any]);
 		expect(row).toBeUndefined();
 		expect(calls[0][1].params).toEqual([[1, 2, 3]]);
 	});

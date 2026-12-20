@@ -37,6 +37,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev librsvg2-dev patchelf
       - uses: dtolnay/rust-toolchain@stable
+      - name: Placeholder frontendDist (generate_context! requires it)
+        run: |
+          mkdir -p packages/app-tauri/dist
+          touch packages/app-tauri/dist/index.html
       - name: Cargo test (db + fs commands)
         run: cargo test --manifest-path packages/app-tauri/src-tauri/Cargo.toml
 
@@ -53,7 +57,7 @@ jobs:
       - name: Yarn install (with retry)
         shell: bash
         run: |
-          for i in 1 2 3; do YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
       - name: Build all workspaces (tsc)
         run: yarn tsc
       - name: Jest — Tauri drivers
@@ -87,15 +91,7 @@ jobs:
       - name: Yarn install (with retry)
         shell: bash
         run: |
-          for i in 1 2 3; do YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
-
-      - name: Upload updated yarn.lock (Ubuntu build job)
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: yarn-lock-updated
-          path: yarn.lock
-          if-no-files-found: warn
+          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
 
       - name: Build all workspaces (tsc)
         run: yarn tsc
