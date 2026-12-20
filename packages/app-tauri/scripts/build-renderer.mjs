@@ -47,6 +47,9 @@ const aliasPlugin = {
 			if (p === '@electron/remote/main') return { path: join(stubsDir, 'remote-main.ts') };
 			if (p === 'electron-updater') return { path: join(stubsDir, 'electron-updater.ts') };
 			if (p.endsWith('services/electron-context-menu')) return { path: join(stubsDir, 'context-menu.ts') };
+			// chokidar loads readdirp, which calls util.promisify(fs.readdir)
+			// at module scope — cannot evaluate in a WebView. No-op stub.
+			if (p === 'chokidar') return { path: join(stubsDir, 'chokidar.ts') };
 			if (p === 'path') return { path: join(stubsDir, 'path.ts') };
 			// Buffer/util have usable browser polyfill packages.
 			if (raw === 'node:buffer') {

@@ -181,7 +181,22 @@ export const pipeline = makeFn('stream.pipeline');
 export const finished = makeFn('stream.finished');
 
 // ---- util ----------------------------------------------------------------
-export const promisify = (_fn: any) => notAvailable('util.promisify');
+// promisify must NOT throw at wrap time: packages such as readdirp do
+// `const readdir = promisify(fs.readdir)` at module scope. Return a lazy
+// function that only fails if the promisified call is actually used.
+export const promisify = (fn: any) => {
+	const wrapped: any = (...args: any[]) => {
+		try {
+			const result = fn?.(...args);
+			return Promise.resolve(result);
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	};
+	wrapped.__stubName = 'util.promisify';
+	return wrapped;
+};
+export const callbackify = (fn: any) => fn;
 export const format = (...args: any[]) => args.map(String).join(' ');
 export const inspect = (obj: any) => String(obj);
 export const deprecate = (fn: any) => fn;
