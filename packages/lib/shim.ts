@@ -154,6 +154,10 @@ const shim = {
 	electronBridge_: null as any,
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- fsDriver set per-platform (node/RN/web); FsDriverBase subclasses expose additional methods accessed structurally
 	fsDriver_: null as any,
+
+	// Factory for the platform database driver, set by shim-init functions.
+	// Null means "use DatabaseDriverNode" (see BaseApplication).
+	databaseDriver_: null as any,
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- http agent set per-platform (node https.Agent, RN noop); accessed structurally
 	httpAgent_: null as any,
 

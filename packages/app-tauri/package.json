@@ -15,6 +15,7 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "build:frontend": "node scripts/build-frontend.mjs",
+    "build:renderer": "node scripts/build-renderer.mjs",
     "start": "npm run build:frontend && cargo run --release --manifest-path src-tauri/Cargo.toml",
     "build": "npm run build:frontend && cargo build --release --manifest-path src-tauri/Cargo.toml"
   },

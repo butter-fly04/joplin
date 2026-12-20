@@ -858,7 +858,7 @@ export default class BaseApplication {
 		appLogger.info(`Profile directory: ${profileDir}`);
 		appLogger.info(`Root profile directory: ${rootProfileDir}`);
 
-		this.database_ = new JoplinDatabase(new DatabaseDriverNode());
+		this.database_ = new JoplinDatabase(shim.databaseDriver_ ? shim.databaseDriver_() : new DatabaseDriverNode());
 		this.database_.setLogExcludedQueryTypes(['SELECT']);
 		this.database_.setLogger(globalLogger);
 

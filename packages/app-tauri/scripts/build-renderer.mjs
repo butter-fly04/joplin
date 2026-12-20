@@ -1,0 +1,122 @@
+// Bundles the full Joplin desktop renderer for the Tauri WebView
+// (Phase 2). Unlike tools/bundleJs.ts (platform: node for Electron),
+// this targets the browser and aliases electron/@electron/remote and
+// Node builtins to the Phase 2 stubs in src/stubs/.
+//
+// Prerequisites (CI does this): root `yarn install` + `yarn tsc` so
+// @joplin/lib etc. exist as compiled JS, plus
+// `npm install --prefix packages/app-tauri` for esbuild/@tauri-apps/api.
+import * as esbuild from 'esbuild';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = resolve(rootDir, '../..');
+const appDesktopDir = join(repoRoot, 'packages/app-desktop');
+const distDir = join(rootDir, 'dist');
+const stubsDir = join(rootDir, 'src/stubs');
+
+mkdirSync(distDir, { recursive: true });
+
+const nodeBuiltins = new Set([
+	'assert', 'async_hooks', 'child_process', 'constants', 'crypto', 'dgram', 'dns',
+	'events', 'fs', 'fs-extra', 'http', 'https', 'net', 'os', 'path', 'perf_hooks',
+	'querystring', 'readline', 'stream', 'string_decoder', 'timers', 'tls', 'tty',
+	'url', 'util', 'vm', 'worker_threads', 'zlib',
+]);
+
+const resolveExisting = (...candidates) => candidates.find((c) => c && existsSync(c));
+
+const aliasPlugin = {
+	name: 'joplin-tauri-phase2-aliases',
+	setup(build) {
+		build.onResolve({ filter: /.*/ }, (args) => {
+			const p = args.path.replace(/^node:/, '');
+
+			if (p === 'electron') return { path: join(stubsDir, 'electron.ts') };
+			if (p === '@electron/remote') return { path: join(stubsDir, 'remote.ts') };
+			if (p === '@electron/remote/main') return { path: join(stubsDir, 'remote-main.ts') };
+			if (p === 'electron-updater') return { path: join(stubsDir, 'electron-updater.ts') };
+			if (p.endsWith('services/electron-context-menu')) return { path: join(stubsDir, 'context-menu.ts') };
+			if (p === 'path') return { path: join(stubsDir, 'path.ts') };
+			if (nodeBuiltins.has(p) || p.startsWith('stream/') || p.startsWith('fs/')) {
+				return { path: join(stubsDir, 'node.ts') };
+			}
+			if (['sqlite3', 'onnxruntime-node', 'sharp', 'canvas', '@huggingface/transformers'].includes(p)) {
+				return { path: join(stubsDir, 'empty.ts') };
+			}
+			if (p === 'react' || p.startsWith('react-dom')) {
+				const found = resolveExisting(
+					join(appDesktopDir, 'node_modules', p),
+					join(repoRoot, 'node_modules', p),
+					join(rootDir, 'node_modules', p),
+				);
+				if (found) return { path: found };
+			}
+			return null;
+		});
+	},
+};
+
+await esbuild.build({
+	entryPoints: [join(rootDir, 'src/renderer.ts')],
+	outfile: join(distDir, 'renderer.bundle.js'),
+	bundle: true,
+	platform: 'browser',
+	target: 'es2022',
+	format: 'iife',
+	sourcemap: true,
+	minify: false,
+	logLevel: 'info',
+	define: {
+		__dirname: '"."',
+		__filename: '"./renderer.bundle.js"',
+		global: 'window',
+	},
+	plugins: [aliasPlugin],
+});
+
+// index.html: reuse the Electron template, swap the bundle script.
+let indexHtml = readFileSync(join(appDesktopDir, 'index.html'), 'utf8');
+indexHtml = indexHtml.replace('./main-html.bundle.js', './renderer.bundle.js');
+
+// Vendor scripts (smalltalk, tesseract): copy if a build produced them,
+// otherwise drop the tags so the page does not 404-stall on them.
+const vendorCopies = [
+	['vendor/lib/smalltalk/dist/smalltalk.min.js', 'vendor/lib/smalltalk/dist/smalltalk.min.js'],
+	['vendor/lib/tesseract.js/dist/tesseract.min.js', 'vendor/lib/tesseract.js/dist/tesseract.min.js'],
+];
+for (const [src, dest] of vendorCopies) {
+	const from = join(appDesktopDir, src);
+	if (existsSync(from)) {
+		mkdirSync(join(distDir, dirname(dest)), { recursive: true });
+		copyFileSync(from, join(distDir, dest));
+	} else {
+		indexHtml = indexHtml.replace(new RegExp(`<script src="\\.${src}"></script>`), '');
+		console.warn(`vendor asset missing (skipped): ${src} — run app-desktop gulp build for full parity`);
+	}
+}
+writeFileSync(join(distDir, 'index.html'), indexHtml);
+
+// Stylesheet: app-desktop's compiled style.min.css if present.
+const styleFrom = join(appDesktopDir, 'style.min.css');
+if (existsSync(styleFrom)) {
+	copyFileSync(styleFrom, join(distDir, 'style.min.css'));
+} else {
+	writeFileSync(join(distDir, 'style.min.css'), '/* style.min.css not built yet (run app-desktop compileSass) */\n');
+	console.warn('style.min.css missing — wrote placeholder (UI will be unstyled)');
+}
+
+// pdf.js worker (served next to index.html; see renderer.ts).
+const workerFrom = resolveExisting(
+	join(repoRoot, 'node_modules/pdfjs-dist/build/pdf.worker.min.js'),
+	join(appDesktopDir, 'node_modules/pdfjs-dist/build/pdf.worker.min.js'),
+);
+if (workerFrom) {
+	copyFileSync(workerFrom, join(distDir, 'pdf.worker.min.js'));
+} else {
+	console.warn('pdf.worker.min.js not found — PDF preview disabled in this bundle');
+}
+
+console.log('renderer bundle built ->', distDir);
