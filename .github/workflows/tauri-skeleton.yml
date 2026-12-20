@@ -56,12 +56,14 @@ jobs:
       - name: Build frontend
         run: npm run --prefix packages/app-tauri build:frontend
 
-      # Release build via the Tauri CLI embeds frontendDist into the binary.
-      # (A debug `cargo build` binary instead loads devUrl
-      # http://localhost:1420 and shows "Connection refused".)
-      - name: Build Tauri app (release, no bundle)
-        working-directory: packages/app-tauri
-        run: npx tauri build --no-bundle
+      # Release-profile cargo build embeds frontendDist into the binary.
+      # (A debug build instead loads devUrl and shows "Connection refused"
+      # when no dev server is running; devUrl is removed from the config
+      # until Phase 2 wires a real dev server. The Tauri CLI (`npx tauri`)
+      # is not used here: in the standalone install its binary is not
+      # reliably linked ("could not determine executable to run").)
+      - name: Build Tauri app (release)
+        run: cargo build --release --manifest-path packages/app-tauri/src-tauri/Cargo.toml
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4

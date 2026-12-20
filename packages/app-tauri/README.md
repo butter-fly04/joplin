@@ -19,17 +19,16 @@ where all heavy installs happen.
 cd packages/app-tauri
 npm install
 npm run build:frontend   # esbuild -> dist/
-npx tauri build --no-bundle   # release binary with embedded frontend
+cargo build --release --manifest-path src-tauri/Cargo.toml
 ./src-tauri/target/release/joplin-tauri-skeleton
 ```
 
 > **Troubleshooting — "Could not connect to localhost: Connection refused"?**
-> You ran a **debug** `cargo build`/`cargo run` binary. Debug builds load
-> `devUrl` (`http://localhost:1420`) instead of the embedded frontend, and
-> no dev server is running. Use a release build as above (what CI uploads),
-> or serve `dist/` on port 1420 for debug runs. A proper `tauri dev`
-> setup (Vite dev server via `beforeDevCommand`) arrives with Phase 2
-> workspace integration.
+> You ran a **debug** `cargo build`/`cargo run` binary. Debug builds try
+> to load a dev server instead of the embedded frontend. Use a release
+> build as above (what CI uploads). No `devUrl` is configured yet; a
+> proper `tauri dev` setup (dev server via `beforeDevCommand`) arrives
+> with Phase 2 workspace integration.
 
 On Linux you need Tauri's system deps first (e.g. Debian/Ubuntu:
 `libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev librsvg2-dev patchelf`).

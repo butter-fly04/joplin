@@ -4,8 +4,7 @@
   "version": "0.1.0",
   "identifier": "net.cozic.joplin-tauri-skeleton",
   "build": {
-    "frontendDist": "../dist",
-    "devUrl": "http://localhost:1420"
+    "frontendDist": "../dist"
   },
   "app": {
     "windows": [
