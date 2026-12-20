@@ -242,6 +242,29 @@ export class AsyncLocalStorage<T = any> {
 	}
 	public disable() {}
 }
+// ---- node:diagnostics_channel / node:util/types (undici) ------------------
+export const channel = (_name: string) => ({
+	publish: (..._args: any[]) => undefined,
+	subscribe: (_fn: any) => undefined,
+	unsubscribe: (_fn: any) => undefined,
+	hasSubscribers: false,
+});
+export const subscribe = (_channel: any, _fn: any) => undefined;
+export const unsubscribe = (_channel: any, _fn: any) => undefined;
+export const hasSubscribers = (_channel: any) => false;
+export const tracingChannel = (_name: string) => channel(_name);
+export const isArrayBuffer = (v: any) => v instanceof ArrayBuffer;
+export const isAnyArrayBuffer = (v: any) => ArrayBuffer.isView(v) || v instanceof ArrayBuffer;
+export const isSharedArrayBuffer = (v: any) => v instanceof SharedArrayBuffer;
+export const isBuffer = (v: any) => typeof Buffer !== 'undefined' && Buffer.isBuffer?.(v);
+export const isDate = (v: any) => v instanceof Date;
+export const isError = (v: any) => v instanceof Error;
+export const isMap = (v: any) => v instanceof Map;
+export const isSet = (v: any) => v instanceof Set;
+export const isRegExp = (v: any) => v instanceof RegExp;
+export const isPromise = (v: any) => !!v && typeof v.then === 'function';
+export const isPrimitive = (v: any) => v === null || (typeof v !== 'object' && typeof v !== 'function');
+export const isUint8Array = (v: any) => v instanceof Uint8Array;
 export const createInterface = makeFn('readline.createInterface');
 export const parseQuery = (s: string) => Object.fromEntries(new URLSearchParams(s));
 export const stringifyQuery = (o: any) => new URLSearchParams(o).toString();

@@ -28,11 +28,19 @@ const nodeBuiltins = new Set([
 
 const resolveExisting = (...candidates) => candidates.find((c) => c && existsSync(c));
 
+const pkgFile = (pkg, file = 'index.js') => resolveExisting(
+	join(appDesktopDir, 'node_modules', pkg, file),
+	join(repoRoot, 'node_modules', pkg, file),
+	join(rootDir, 'node_modules', pkg, file),
+);
+
 const aliasPlugin = {
 	name: 'joplin-tauri-phase2-aliases',
 	setup(build) {
 		build.onResolve({ filter: /.*/ }, (args) => {
-			const p = args.path.replace(/^node:/, '');
+			const raw = args.path;
+			const p = raw.replace(/^node:/, '');
+			const base = p.split('/')[0];
 
 			if (p === 'electron') return { path: join(stubsDir, 'electron.ts') };
 			if (p === '@electron/remote') return { path: join(stubsDir, 'remote.ts') };
@@ -40,18 +48,34 @@ const aliasPlugin = {
 			if (p === 'electron-updater') return { path: join(stubsDir, 'electron-updater.ts') };
 			if (p.endsWith('services/electron-context-menu')) return { path: join(stubsDir, 'context-menu.ts') };
 			if (p === 'path') return { path: join(stubsDir, 'path.ts') };
-			if (nodeBuiltins.has(p) || p.startsWith('stream/') || p.startsWith('fs/')) {
+			// Buffer/util have usable browser polyfill packages.
+			if (raw === 'node:buffer') {
+				const found = pkgFile('buffer');
+				if (found) return { path: found };
+			}
+			if (raw === 'node:util') {
+				const found = pkgFile('util');
+				if (found) return { path: found };
+			}
+			if (p === 'http2' || p === 'diagnostics_channel' || p === 'sqlite') {
+				return { path: join(stubsDir, 'node.ts') };
+			}
+			if (nodeBuiltins.has(base)) {
 				return { path: join(stubsDir, 'node.ts') };
 			}
 			if (['sqlite3', 'onnxruntime-node', 'sharp', 'canvas', '@huggingface/transformers'].includes(p)) {
 				return { path: join(stubsDir, 'empty.ts') };
 			}
-			if (p === 'react' || p.startsWith('react-dom')) {
-				const found = resolveExisting(
-					join(appDesktopDir, 'node_modules', p),
-					join(repoRoot, 'node_modules', p),
-					join(rootDir, 'node_modules', p),
-				);
+			if (p === 'react') {
+				const found = pkgFile('react');
+				if (found) return { path: found };
+			}
+			if (p === 'react-dom') {
+				const found = pkgFile('react-dom');
+				if (found) return { path: found };
+			}
+			if (p.startsWith('react-dom/')) {
+				const found = pkgFile('react-dom', `${p.slice('react-dom/'.length)}.js`);
 				if (found) return { path: found };
 			}
 			return null;
