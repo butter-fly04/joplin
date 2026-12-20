@@ -200,6 +200,7 @@ export const callbackify = (fn: any) => fn;
 export const format = (...args: any[]) => args.map(String).join(' ');
 export const inspect = (obj: any) => String(obj);
 export const deprecate = (fn: any) => fn;
+export const debuglog = (_section: string) => () => undefined;
 export const types = { isProxy: () => false, isAnyArrayBuffer: () => false };
 export const inherits = (_ctor: any, _superCtor: any) => undefined;
 
@@ -341,7 +342,7 @@ const defaultExport: any = {
 	createServer, request, get, connect, createConnection, Server, Socket,
 	spawn, exec, execFile, execSync,
 	Readable, Writable, Transform, PassThrough, pipeline, finished,
-	promisify, format, inspect, deprecate, types, inherits,
+	promisify, format, inspect, deprecate, debuglog, types, inherits,
 	randomBytes, randomUUID, createHash, createHmac, timingSafeEqual,
 	setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate,
 	URL, URLSearchParams, pathToFileURL, fileURLToPath,

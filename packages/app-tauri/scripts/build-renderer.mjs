@@ -56,6 +56,7 @@ const aliasPlugin = {
 			}
 			if (p === 'node-notifier') return { path: join(stubsDir, 'node-notifier.ts') };
 			if (p === 'execa') return { path: join(stubsDir, 'execa.ts') };
+			if (p === 'undici') return { path: join(stubsDir, 'undici.ts') };
 			if (p === 'path') return { path: join(stubsDir, 'path.ts') };
 			// Buffer/util have usable browser polyfill packages.
 			if (raw === 'node:buffer') {
