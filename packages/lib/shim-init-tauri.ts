@@ -153,7 +153,7 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 
 	// No OS keychain in Phase 2: behave like keytar-less Linux Joplin.
 	// Return null so KeychainServiceDriverNode reports itself unsupported.
-	shim.keytar = (() => null) as any;
+	shim.keytar = ((): any => null);
 
 	if (options.restartApp) {
 		shim.restartApp = () => options.restartApp();
