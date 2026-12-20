@@ -145,6 +145,24 @@ export const inflate = makeFn('zlib.inflate');
 export const createGzip = makeFn('zlib.createGzip');
 export const createGunzip = makeFn('zlib.createGunzip');
 export const lookup = makeFn('dns.lookup');
+export const resolve = makeFn('dns.resolve');
+export const resolve4 = makeFn('dns.resolve4');
+export const resolve6 = makeFn('dns.resolve6');
+export const setDefaultResultOrder = (_order: string) => undefined;
+export const getDefaultResultOrder = () => 'verbatim';
+export class Resolver extends EventEmitter {
+	public setDefaultResultOrder = (_order: string) => undefined;
+	public resolve = makeFn('dns.Resolver.resolve');
+	public resolve4 = makeFn('dns.Resolver.resolve4');
+	public resolve6 = makeFn('dns.Resolver.resolve6');
+}
+export const promises = {
+	lookup: makeFn('dns.promises.lookup'),
+	resolve: makeFn('dns.promises.resolve'),
+	setDefaultResultOrder,
+	getDefaultResultOrder,
+	Resolver,
+};
 export const Script = makeFn('vm.Script');
 export const runInThisContext = makeFn('vm.runInThisContext');
 export const compileFunction = makeFn('vm.compileFunction');

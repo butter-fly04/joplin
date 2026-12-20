@@ -75,6 +75,17 @@ export class TauriDatabaseDriver implements DatabaseDriver {
 		await this.invoke_('db_close');
 	}
 
+	// Database.tryCall passes driver errors through this before rethrowing.
+	public sqliteErrorToJsError(error: any, sql: string = null, params: SqlSelectParams = null): Error {
+		const message = error instanceof Error ? `${error.message}` : String(error);
+		const parts: string[] = [message];
+		if (sql) parts.push(sql);
+		if (params) parts.push(JSON.stringify(params));
+		const output: any = new Error(parts.join(': '));
+		if (error?.code) output.code = error.code;
+		return output;
+	}
+
 	public async loadExtension(_path: string): Promise<void> {
 		throw new Error('Loadable SQLite extensions (sqlite-vec) are not available in the Tauri driver yet');
 	}

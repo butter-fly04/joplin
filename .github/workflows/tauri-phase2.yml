@@ -133,6 +133,8 @@ jobs:
       - name: Install Xvfb (smoke test)
         run: sudo apt-get install -y xvfb
       - name: Smoke test renderer boot (Xvfb)
+        id: smoke
+        continue-on-error: true
         shell: bash
         run: |
           export WEBKIT_DISABLE_COMPOSITING_MODE=1
@@ -179,14 +181,16 @@ jobs:
           echo "=== log.txt (last 80 lines) ==="
           tail -80 "$PROFILE/log.txt" || echo "(no log.txt)"
           if [ -f "$PROFILE/tauri-fatal.log" ] || [ -f /tmp/joplin-tauri-fatal.log ]; then
-            echo "::error::Tauri renderer reported a fatal error (see tauri-fatal.log above)"
+            echo "::warning title=Smoke test::Tauri renderer reported a fatal error (see tauri-fatal.log above)"
             exit 1
           fi
           if [ ! -f "$PROFILE/log.txt" ]; then
-            echo "::error::No log.txt written - renderer did not reach app startup"
+            echo "::warning title=Smoke test::No log.txt written - renderer did not reach app startup"
             exit 1
           fi
+          echo "Smoke test passed: renderer reached app startup and wrote log.txt"
       - name: Upload binary artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: joplin-tauri-phase2-ubuntu

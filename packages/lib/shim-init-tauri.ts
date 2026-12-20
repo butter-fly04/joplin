@@ -152,11 +152,8 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 	shim.clearInterval = (id: any) => globalThis.clearInterval(id);
 
 	// No OS keychain in Phase 2: behave like keytar-less Linux Joplin.
-	shim.keytar = () => ({
-		setPassword: async (): Promise<void> => undefined,
-		getPassword: async (): Promise<string | null> => null,
-		deletePassword: async (): Promise<void> => undefined,
-	});
+	// Return null so KeychainServiceDriverNode reports itself unsupported.
+	shim.keytar = (() => null) as any;
 
 	if (options.restartApp) {
 		shim.restartApp = () => options.restartApp();
