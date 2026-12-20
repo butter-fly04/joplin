@@ -273,6 +273,35 @@ export class Console {
 	public debug(..._args: any[]) {}
 }
 export const console = globalThis.console;
+export const webcrypto = globalThis.crypto;
+export class BlockList {
+	public check(_address: string, _type?: string) {
+		return false;
+	}
+	public addAddress(_address: string, _type?: string) {}
+	public addRange(_start: string, _end: string, _type?: string) {}
+	public addSubnet(_network: string, _prefix: number, _type?: string) {}
+}
+export const isIP = (input: string): number => {
+	if (/^\d{1,3}(\.\d{1,3}){3}$/.test(input) && input.split('.').every((p) => Number(p) <= 255)) return 4;
+	if (/^[0-9a-fA-F:]+$/.test(input) && input.includes(':')) return 6;
+	return 0;
+};
+export const isIPv4 = (input: string) => isIP(input) === 4;
+export const isIPv6 = (input: string) => isIP(input) === 6;
+export const getCACertificates = (_type?: string): string[] => [];
+export const setDefaultCACertificates = (_certs: string[]) => undefined;
+const deepEqualLoose = (a: any, b: any): boolean => {
+	if (Object.is(a, b)) return true;
+	if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+	if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+	if (a instanceof RegExp && b instanceof RegExp) return String(a) === String(b);
+	const aKeys = Object.keys(a);
+	const bKeys = Object.keys(b);
+	if (aKeys.length !== bKeys.length) return false;
+	return aKeys.every((k) => deepEqualLoose(a[k], b[k]));
+};
+export const isDeepStrictEqual = (a: any, b: any): boolean => deepEqualLoose(a, b);
 export const createInterface = makeFn('readline.createInterface');
 export const parseQuery = (s: string) => Object.fromEntries(new URLSearchParams(s));
 export const stringifyQuery = (o: any) => new URLSearchParams(o).toString();
