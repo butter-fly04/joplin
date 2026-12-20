@@ -56,14 +56,18 @@ jobs:
       - name: Build frontend
         run: npm run --prefix packages/app-tauri build:frontend
 
-      - name: Build Tauri app (debug)
-        run: cargo build --manifest-path packages/app-tauri/src-tauri/Cargo.toml
+      # Release build via the Tauri CLI embeds frontendDist into the binary.
+      # (A debug `cargo build` binary instead loads devUrl
+      # http://localhost:1420 and shows "Connection refused".)
+      - name: Build Tauri app (release, no bundle)
+        working-directory: packages/app-tauri
+        run: npx tauri build --no-bundle
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
           name: joplin-tauri-skeleton-${{ matrix.os }}
           path: |
-            packages/app-tauri/src-tauri/target/debug/joplin-tauri-skeleton
-            packages/app-tauri/src-tauri/target/debug/joplin-tauri-skeleton.exe
+            packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton
+            packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton.exe
           if-no-files-found: warn
