@@ -36,32 +36,47 @@ const detectPlatform = (): string => {
 let fatalLogDir = '';
 const fatalLines: string[] = [];
 
+// boot-diagnostics.js (written by build-renderer.mjs) appends lines to
+// /tmp/joplin-tauri-boot.log without needing any Joplin code to have
+// loaded — handy for CI where the WebView console is invisible.
+const bootLog = (stage: string) => {
+	(globalThis as any).__joplinBootLog?.(stage);
+};
+
 const reportFatal = async (label: string, detail: unknown) => {
-	const text = detail instanceof Error
-		? (detail.stack ?? detail.message)
-		: typeof detail === 'string' ? detail : JSON.stringify(detail);
+	let text: string;
+	try {
+		text = detail instanceof Error
+			? (detail.stack ?? detail.message)
+			: typeof detail === 'string' ? detail : JSON.stringify(detail);
+	} catch {
+		text = String(detail);
+	}
 	console.error(`[joplin-tauri] ${label}:`, detail);
 	fatalLines.push(`--- ${label} (${new Date().toISOString()}) ---\n${text}`);
 	const message = fatalLines.join('\n\n');
 	try {
-		if (fatalLogDir) {
-			await invoke('fs_write_text', { path: `${fatalLogDir}/tauri-fatal.log`, content: message });
-		}
+		await invoke('fs_write_text', {
+			path: fatalLogDir ? `${fatalLogDir}/tauri-fatal.log` : '/tmp/joplin-tauri-fatal.log',
+			content: message,
+		});
 	} catch {
 		// Best effort only.
 	}
 	return message;
 };
 
-globalThis.addEventListener?.('error', (event: any) => {
+(globalThis as any).addEventListener?.('error', (event: any) => {
 	void reportFatal('window.error', event?.error ?? event?.message ?? 'unknown error');
 });
-globalThis.addEventListener?.('unhandledrejection', (event: any) => {
+(globalThis as any).addEventListener?.('unhandledrejection', (event: any) => {
 	void reportFatal('unhandledrejection', event?.reason ?? 'unknown rejection');
 });
 
 async function main() {
+	bootLog('renderer main() entered');
 	const paths = await invoke<AppPaths>('app_paths');
+	bootLog(`app_paths ok: home=${paths.homeDir} argv=${JSON.stringify(paths.argv)}`);
 	const argv = paths.argv;
 	const env = flagValue(argv, '--env') ?? 'prod';
 	const altInstanceId = flagValue(argv, '--alt-instance-id') ?? '';
@@ -110,6 +125,7 @@ async function main() {
 
 	// ---- dynamic imports from here on (bridge must be in place) ----
 	const shim = (await import('@joplin/lib/shim')).default;
+	bootLog('import shim ok');
 
 	// Assign a preliminary FS driver BEFORE importing shim-init-tauri:
 	// evaluating that module's import graph must never observe the
@@ -119,8 +135,10 @@ async function main() {
 	const prelimDriver = new FsDriverTauri((cmd: string, args?: Record<string, unknown>) => invoke(cmd, args));
 	shim.fsDriver_ = prelimDriver;
 	shim.fsDriver = () => prelimDriver;
+	bootLog('preliminary FS driver ok');
 
 	const { default: shimInitTauri } = await import('@joplin/lib/shim-init-tauri');
+	bootLog('import shim-init-tauri ok');
 
 	(window as any).React = React;
 	(window as any).__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
@@ -149,6 +167,7 @@ async function main() {
 	await invoke('fs_mkdir_all', { path: profileDir }).catch((error) => {
 		console.warn(`Could not create profile dir ${profileDir}:`, error);
 	});
+	bootLog(`shimInitTauri ok, profile dir ready: ${profileDir}`);
 
 	const Logger = (await import('@joplin/utils/Logger')).default;
 	Logger.fsDriver_ = fsDriver;
@@ -170,6 +189,7 @@ async function main() {
 
 	const Setting = (await import('@joplin/lib/models/Setting')).default;
 	const { AppType } = await import('@joplin/lib/models/Setting');
+	bootLog('models imported');
 	Setting.setConstant('appId', bridge.appId());
 	Setting.setConstant('appType', AppType.Desktop);
 	Setting.setConstant('pluginAssetDir', `${paths.appDataDir}/pluginAssets`);
@@ -185,15 +205,19 @@ async function main() {
 	const logger = new Logger();
 	Logger.initializeGlobalLogger(logger);
 	initLib(logger);
+	bootLog('initLib ok');
 
 	const app = (await import('../../app-desktop/app')).default;
+	bootLog('app module imported, calling start()');
 	const startResult = await app().start(bridge.processArgv());
+	bootLog(`app.start() returned: ${JSON.stringify(startResult ?? null)}`);
 
 	if (!startResult?.action) {
 		await import('../../app-desktop/gui/Root');
 	} else if (startResult.action === 'upgradeSyncTarget') {
 		await import('../../app-desktop/gui/Root_UpgradeSyncTarget');
 	}
+	bootLog('Root rendered');
 }
 
 main().catch(async (error) => {

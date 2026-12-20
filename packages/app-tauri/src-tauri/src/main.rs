@@ -163,6 +163,15 @@ fn app_restart() -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .manage(db::DbState(Mutex::new(None)))
+        // Headless CI has no visible WebView console; log page loads to
+        // stdout so the smoke test can see whether the bundle loaded.
+        .on_page_load(|_webview, payload| {
+            eprintln!(
+                "[tauri] page-load {:?} {}",
+                payload.event(),
+                payload.url()
+            );
+        })
         // Phase 1 stub: proves custom-protocol registration works.
         // Real attachment/plugin serving lands in Phases 3 and 5.
         .register_uri_scheme_protocol("joplin-content", |_ctx, _request| {

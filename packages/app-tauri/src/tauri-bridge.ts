@@ -356,6 +356,25 @@ export default class TauriBridge {
 		const closeWindow = () => {
 			void getCurrentWindow().close().catch(() => globalThis.close());
 		};
+		// Phase 2: attachments/plugins are served by a 404 stub protocol
+		// in main.rs, so these handlers are no-ops. Real access control
+		// and content serving arrive with `joplin-content://` in Phase 3.
+		const contentProtocolHandler: any = {
+			mediaAccessEnabled: false,
+			allowReadAccessToDirectory: (_path: string) => undefined,
+			allowReadAccessToFile: (_path: string) => ({ remove: () => undefined }),
+			allowReadAccessToFiles: (_paths: string[]) => ({ remove: () => undefined }),
+			setMediaAccessEnabled: (enabled: boolean) => {
+				contentProtocolHandler.mediaAccessEnabled = enabled;
+			},
+			getMediaAccessKey: () => '',
+		};
+		const pluginProtocolHandler: any = {
+			registerContentScript: (id: string, _js: string) => ({
+				uri: `joplin-content://plugin/${id}`,
+				revoke: () => undefined,
+			}),
+		};
 		return {
 			electronApp: () => appStub,
 			buildDir: () => data.appDataDir,
@@ -378,8 +397,12 @@ export default class TauriBridge {
 			ipcServerStarted: () => false,
 			sendCrossAppIpcMessage: async () => [],
 			registerPluginWindow: () => undefined,
-			getContentProtocolHandler: () => null,
-			getPluginProtocolHandler: () => null,
+			getContentProtocolHandler: () => contentProtocolHandler,
+			getPluginProtocolHandler: () => pluginProtocolHandler,
+			// Tray support arrives in Phase 4.
+			trayShown: () => false,
+			createTray: (_contextMenu: any) => undefined,
+			destroyTray: () => undefined,
 			accessibilitySupportEnabled: false,
 			setAccessibilitySupportEnabled: () => undefined,
 			name: 'joplin-desktop',

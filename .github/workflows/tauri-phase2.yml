@@ -35,6 +35,12 @@ on:
         type: boolean
         default: false
 
+# One active run per branch: push + pull_request events no longer run
+# the expensive build twice.
+concurrency:
+  group: tauri-phase2-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   check:
     name: check (tsc + jest + cargo test)
@@ -131,18 +137,23 @@ jobs:
         run: |
           export WEBKIT_DISABLE_COMPOSITING_MODE=1
           export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          # WebKitGTK's bubblewrap sandbox needs unprivileged userns,
+          # which Ubuntu 24.04 AppArmor restricts.
+          export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
           export NO_AT_BRIDGE=1
           export GDK_BACKEND=x11
           export RUST_BACKTRACE=1
           BIN="$PWD/packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton"
           PROFILE="$RUNNER_TEMP/joplin-tauri-smoke"
           OUT="$RUNNER_TEMP/smoke.out"
-          rm -rf "$PROFILE"
-          Xvfb :99 -screen 0 1280x900x24 >/dev/null 2>&1 &
+          rm -rf "$PROFILE" /tmp/joplin-tauri-boot.log /tmp/joplin-tauri-fatal.log
+          Xvfb :99 -screen 0 1280x900x24 >"$RUNNER_TEMP/xvfb.out" 2>&1 &
           XVFB_PID=$!
           export DISPLAY=:99
           sleep 2
-          "$BIN" --profile "$PROFILE" >"$OUT" 2>&1 &
+          DBUS=""
+          if command -v dbus-run-session >/dev/null 2>&1; then DBUS="dbus-run-session --"; fi
+          $DBUS "$BIN" --profile "$PROFILE" >"$OUT" 2>&1 &
           APP_PID=$!
           sleep 25
           if kill -0 "$APP_PID" 2>/dev/null; then
@@ -155,13 +166,19 @@ jobs:
           kill "$XVFB_PID" 2>/dev/null || true
           echo "=== stdout/stderr ==="
           cat "$OUT" || true
+          echo "=== xvfb out ==="
+          cat "$RUNNER_TEMP/xvfb.out" || true
+          echo "=== boot diagnostics (/tmp/joplin-tauri-boot.log) ==="
+          cat /tmp/joplin-tauri-boot.log || echo "(none)"
+          echo "=== fallback fatal (/tmp/joplin-tauri-fatal.log) ==="
+          cat /tmp/joplin-tauri-fatal.log || echo "(none)"
           echo "=== profile dir ==="
           ls -la "$PROFILE" || true
           echo "=== tauri-fatal.log ==="
           cat "$PROFILE/tauri-fatal.log" || echo "(none)"
           echo "=== log.txt (last 80 lines) ==="
           tail -80 "$PROFILE/log.txt" || echo "(no log.txt)"
-          if [ -f "$PROFILE/tauri-fatal.log" ]; then
+          if [ -f "$PROFILE/tauri-fatal.log" ] || [ -f /tmp/joplin-tauri-fatal.log ]; then
             echo "::error::Tauri renderer reported a fatal error (see tauri-fatal.log above)"
             exit 1
           fi

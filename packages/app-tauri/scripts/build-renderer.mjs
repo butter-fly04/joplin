@@ -50,6 +50,11 @@ const aliasPlugin = {
 			// chokidar loads readdirp, which calls util.promisify(fs.readdir)
 			// at module scope — cannot evaluate in a WebView. No-op stub.
 			if (p === 'chokidar') return { path: join(stubsDir, 'chokidar.ts') };
+			// fs/fs-extra are backed by the Rust fs_* commands (async only).
+			if (p === 'fs' || p === 'fs/promises' || p === 'fs-extra') {
+				return { path: join(stubsDir, 'fs.ts') };
+			}
+			if (p === 'node-notifier') return { path: join(stubsDir, 'node-notifier.ts') };
 			if (p === 'path') return { path: join(stubsDir, 'path.ts') };
 			// Buffer/util have usable browser polyfill packages.
 			if (raw === 'node:buffer') {
@@ -111,6 +116,49 @@ await esbuild.build({
 // index.html: reuse the Electron template, swap the bundle script.
 let indexHtml = readFileSync(join(appDesktopDir, 'index.html'), 'utf8');
 indexHtml = indexHtml.replace('./main-html.bundle.js', './renderer.bundle.js');
+
+// Plain-JS helper that index.html loads directly (window event overrides).
+const overridesFrom = join(appDesktopDir, 'utils/window/eventHandlerOverrides.js');
+if (existsSync(overridesFrom)) {
+	mkdirSync(join(distDir, 'utils/window'), { recursive: true });
+	copyFileSync(overridesFrom, join(distDir, 'utils/window/eventHandlerOverrides.js'));
+} else {
+	indexHtml = indexHtml.replace(/<script src="\.\/utils\/window\/eventHandlerOverrides\.js"><\/script>\s*/, '');
+}
+
+// Boot diagnostics: loads before the app bundle and mirrors boot stages
+// and JS errors into /tmp/joplin-tauri-boot.log via a raw Tauri invoke,
+// so headless CI (and the fatal overlay) can show how far boot got.
+writeFileSync(join(distDir, 'boot-diagnostics.js'), `(function () {
+	var LOG_PATH = '/tmp/joplin-tauri-boot.log';
+	function rawInvoke(cmd, args) {
+		try {
+			var internals = window.__TAURI_INTERNALS__;
+			if (!internals || !internals.invoke) return Promise.reject(new Error('no __TAURI_INTERNALS__'));
+			return internals.invoke(cmd, args);
+		} catch (e) { return Promise.reject(e); }
+	}
+	function log(msg) {
+		var line = '[' + new Date().toISOString() + '] ' + msg + '\\n';
+		try { console.error(line); } catch (e) {}
+		return rawInvoke('fs_append_text', { path: LOG_PATH, content: line }).catch(function () {});
+	}
+	window.__joplinBootLog = log;
+	window.addEventListener('error', function (ev) {
+		var err = ev && ev.error;
+		log('window.error: ' + ((err && (err.stack || err.message)) || (ev && ev.message) || 'unknown'));
+	});
+	window.addEventListener('unhandledrejection', function (ev) {
+		var reason = ev && ev.reason;
+		log('unhandledrejection: ' + ((reason && (reason.stack || reason.message)) || String(reason)));
+	});
+	log('document ready, href=' + location.href + ', internals=' + !!(window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke));
+})();
+`);
+indexHtml = indexHtml.replace(
+	'<script src="./renderer.bundle.js"></script>',
+	'<script src="./boot-diagnostics.js"></script>\n\t\t<script src="./renderer.bundle.js"></script>',
+);
 
 // Vendor scripts (smalltalk, tesseract): copy if a build produced them,
 // otherwise drop the tags so the page does not 404-stall on them.
