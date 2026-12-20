@@ -156,13 +156,6 @@ export class Resolver extends EventEmitter {
 	public resolve4 = makeFn('dns.Resolver.resolve4');
 	public resolve6 = makeFn('dns.Resolver.resolve6');
 }
-export const promises = {
-	lookup: makeFn('dns.promises.lookup'),
-	resolve: makeFn('dns.promises.resolve'),
-	setDefaultResultOrder,
-	getDefaultResultOrder,
-	Resolver,
-};
 export const Script = makeFn('vm.Script');
 export const runInThisContext = makeFn('vm.runInThisContext');
 export const compileFunction = makeFn('vm.compileFunction');
