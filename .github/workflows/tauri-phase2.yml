@@ -1,8 +1,13 @@
 name: Tauri Phase 2 (data layer)
 
-# Phase 2 gates: Rust command unit tests, lib driver tests (+ tsc over
-# the touched packages), and a full-renderer bundle + release app build
-# on all desktop OSes. All installs happen on GitHub (local bandwidth cap).
+# Fast iteration workflow (2026-12-20): Ubuntu-only by default.
+# Windows/macOS release builds run only on manual dispatch with
+# full_matrix=true. Speed measures vs. the original matrix version:
+#  - one Yarn install per job with --mode=skip-build (no Electron
+#    download / node-gyp native builds / husky postinstall)
+#  - .yarn/cache + Rust target caches across runs
+#  - build job type-builds only the packages the bundle imports
+#    (full `yarn tsc` remains in the check job)
 
 on:
   push:
@@ -18,25 +23,54 @@ on:
       - 'packages/lib/shim.ts'
       - 'packages/lib/BaseApplication.ts'
       - 'packages/app-desktop/services/bridge.ts'
+      - 'yarn.lock'
       - '.github/workflows/tauri-phase2.yml'
   pull_request:
     paths:
       - 'packages/app-tauri/**'
       - '.github/workflows/tauri-phase2.yml'
   workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: 'Also build Windows + macOS release binaries'
+        type: boolean
+        default: false
 
 jobs:
-  rust-tests:
-    name: rust tests
+  check:
+    name: check (tsc + jest + cargo test)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/workflows/shared/install-yarn
+      - name: Cache Yarn packages
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/app-tauri/src-tauri
+      - name: Yarn install (retry, skip-build)
+        shell: bash
+        run: |
+          for i in 1 2 3; do yarn install --mode=skip-build && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+      - name: Build all workspaces (tsc)
+        run: yarn tsc
+      - name: Jest — Tauri drivers
+        run: yarn workspace @joplin/lib exec jest database-driver-tauri.test fs-driver-tauri.test
       - name: Placeholder frontendDist (generate_context! requires it)
         run: |
           mkdir -p packages/app-tauri/dist
@@ -44,58 +78,38 @@ jobs:
       - name: Cargo test (db + fs commands)
         run: cargo test --manifest-path packages/app-tauri/src-tauri/Cargo.toml
 
-  lib-driver-tests:
-    name: lib driver tests + tsc
+  build-ubuntu:
+    name: build app (ubuntu)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: ./.github/workflows/shared/install-yarn
-      - name: Yarn install (with retry)
-        shell: bash
-        run: |
-          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
-      - name: Build all workspaces (tsc)
-        run: yarn tsc
-      - name: Jest — Tauri drivers
-        run: yarn workspace @joplin/lib exec jest database-driver-tauri.test fs-driver-tauri.test
-
-  build-app:
-    name: build app (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-
       - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev librsvg2-dev patchelf
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: ./.github/workflows/shared/install-yarn
-
-      - name: Yarn install (with retry)
+      - name: Cache Yarn packages
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/app-tauri/src-tauri
+      - name: Yarn install (retry, skip-build)
         shell: bash
         run: |
-          for i in 1 2 3; do yarn install && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
-
-      - name: Build all workspaces (tsc)
-        run: yarn tsc
-
+          for i in 1 2 3; do yarn install --mode=skip-build && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+      - name: Type-build packages the bundle imports
+        run: yarn workspaces foreach --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
       # Standalone install for the Tauri API/esbuild shims the bundler
       # needs locally (same root-manifest trick as the skeleton job).
       - name: Install app-tauri standalone deps
@@ -107,13 +121,65 @@ jobs:
           status=$?
           mv ../../root-package.json.bak ../../package.json
           exit $status
-
       - name: Build full renderer bundle (Phase 2)
         run: npm run --prefix packages/app-tauri build:renderer
-
       - name: Build Tauri app (release)
         run: cargo build --release --manifest-path packages/app-tauri/src-tauri/Cargo.toml
+      - name: Upload binary + bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: joplin-tauri-phase2-ubuntu
+          path: |
+            packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton
+            packages/app-tauri/dist/
+          if-no-files-found: warn
 
+  build-other-os:
+    name: build app (${{ matrix.os }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_matrix }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/workflows/shared/install-yarn
+      - name: Cache Yarn packages
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/app-tauri/src-tauri
+      - name: Yarn install (retry, skip-build)
+        shell: bash
+        run: |
+          for i in 1 2 3; do yarn install --mode=skip-build && break; echo "yarn install failed (attempt $i), retrying in 15s..."; sleep 15; done
+      - name: Type-build packages the bundle imports
+        run: yarn workspaces foreach --topological-dev --parallel --include @joplin/utils --include @joplin/renderer --include @joplin/htmlpack --include @joplin/onenote-converter --include @joplin/editor --include @joplin/lib --include @joplin/default-plugins run tsc
+      - name: Install app-tauri standalone deps
+        shell: bash
+        run: |
+          cd packages/app-tauri
+          mv ../../package.json ../../root-package.json.bak
+          npm install
+          status=$?
+          mv ../../root-package.json.bak ../../package.json
+          exit $status
+      - name: Build full renderer bundle (Phase 2)
+        run: npm run --prefix packages/app-tauri build:renderer
+      - name: Build Tauri app (release)
+        run: cargo build --release --manifest-path packages/app-tauri/src-tauri/Cargo.toml
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
@@ -121,12 +187,4 @@ jobs:
           path: |
             packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton
             packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton.exe
-          if-no-files-found: warn
-
-      - name: Upload renderer bundle (Ubuntu, for inspection)
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: joplin-tauri-phase2-renderer-bundle
-          path: packages/app-tauri/dist/
           if-no-files-found: warn
