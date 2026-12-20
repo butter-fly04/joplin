@@ -39,8 +39,19 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Standalone install: hide the root manifest so npm does not treat
+      # app-tauri as a root Yarn-workspace member (which would run the
+      # root postinstall `husky && gulp build`). Skeleton-only shortcut;
+      # proper workspace integration comes with Phase 2.
       - name: Install frontend dependencies
-        run: npm install --prefix packages/app-tauri
+        shell: bash
+        run: |
+          cd packages/app-tauri
+          mv ../../package.json ../../root-package.json.bak
+          npm install
+          status=$?
+          mv ../../root-package.json.bak ../../package.json
+          exit $status
 
       - name: Build frontend
         run: npm run --prefix packages/app-tauri build:frontend

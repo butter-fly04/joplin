@@ -98,6 +98,7 @@ fn main() {
                 .status(404)
                 .header("content-type", "text/plain")
                 .body(b"joplin-content:// not implemented yet (Phase 1 stub)".to_vec())
+                .expect("valid 404 response")
         })
         .invoke_handler(tauri::generate_handler![note_save, note_load, note_list])
         .run(tauri::generate_context!())
