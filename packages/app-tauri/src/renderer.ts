@@ -30,6 +30,36 @@ const detectPlatform = (): string => {
 	return 'linux';
 };
 
+// Fatal-error reporting shared by the boot catch handler and the global
+// error hooks below. Everything goes to the profile dir so the CI smoke
+// test can read it from the log without a screenshot.
+let fatalLogDir = '';
+const fatalLines: string[] = [];
+
+const reportFatal = async (label: string, detail: unknown) => {
+	const text = detail instanceof Error
+		? (detail.stack ?? detail.message)
+		: typeof detail === 'string' ? detail : JSON.stringify(detail);
+	console.error(`[joplin-tauri] ${label}:`, detail);
+	fatalLines.push(`--- ${label} (${new Date().toISOString()}) ---\n${text}`);
+	const message = fatalLines.join('\n\n');
+	try {
+		if (fatalLogDir) {
+			await invoke('fs_write_text', { path: `${fatalLogDir}/tauri-fatal.log`, content: message });
+		}
+	} catch {
+		// Best effort only.
+	}
+	return message;
+};
+
+globalThis.addEventListener?.('error', (event: any) => {
+	void reportFatal('window.error', event?.error ?? event?.message ?? 'unknown error');
+});
+globalThis.addEventListener?.('unhandledrejection', (event: any) => {
+	void reportFatal('unhandledrejection', event?.reason ?? 'unknown rejection');
+});
+
 async function main() {
 	const paths = await invoke<AppPaths>('app_paths');
 	const argv = paths.argv;
@@ -45,6 +75,7 @@ async function main() {
 	} else {
 		profileDir = `${paths.homeDir}/.config/joplin${env === 'dev' ? 'dev' : ''}-desktop${altInstanceId ? `-${altInstanceId}` : ''}`;
 	}
+	fatalLogDir = profileDir;
 
 	const data: TauriBridgeData = {
 		homeDir: paths.homeDir,
@@ -166,19 +197,11 @@ async function main() {
 }
 
 main().catch(async (error) => {
-	console.error('Fatal error in Tauri renderer:', error);
-	const detail = error?.stack ?? error?.message ?? String(error);
-	const message = `Failed to start Joplin (Tauri Phase 2 renderer):\n\n${detail}`;
+	const message = await reportFatal('boot', error);
+	const text = `Failed to start Joplin (Tauri Phase 2 renderer):\n\n${message}`;
 	try {
-		const paths = await invoke<{ homeDir: string }>('app_paths');
-		const fatalLogPath = `${paths.homeDir}/.config/joplin-desktop/tauri-fatal.log`;
-		await invoke('fs_write_text', { path: fatalLogPath, content: message });
+		document.body.innerHTML = `<pre style="white-space:pre-wrap;padding:16px;font-family:monospace">${text}</pre>`;
 	} catch {
-		// Best effort only.
-	}
-	try {
-		document.body.innerHTML = `<pre style="white-space:pre-wrap;padding:16px;font-family:monospace">${message}</pre>`;
-	} catch {
-		globalThis.alert?.(message);
+		globalThis.alert?.(text);
 	}
 });

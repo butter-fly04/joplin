@@ -124,6 +124,51 @@ jobs:
         run: npm run --prefix packages/app-tauri build:renderer
       - name: Build Tauri app (release)
         run: cargo build --release --manifest-path packages/app-tauri/src-tauri/Cargo.toml
+      - name: Install Xvfb (smoke test)
+        run: sudo apt-get install -y xvfb
+      - name: Smoke test renderer boot (Xvfb)
+        shell: bash
+        run: |
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          export NO_AT_BRIDGE=1
+          export GDK_BACKEND=x11
+          export RUST_BACKTRACE=1
+          BIN="$PWD/packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton"
+          PROFILE="$RUNNER_TEMP/joplin-tauri-smoke"
+          OUT="$RUNNER_TEMP/smoke.out"
+          rm -rf "$PROFILE"
+          Xvfb :99 -screen 0 1280x900x24 >/dev/null 2>&1 &
+          XVFB_PID=$!
+          export DISPLAY=:99
+          sleep 2
+          "$BIN" --profile "$PROFILE" >"$OUT" 2>&1 &
+          APP_PID=$!
+          sleep 25
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            echo "STATUS: process still running after 25s"
+            kill "$APP_PID" 2>/dev/null || true
+          else
+            wait "$APP_PID"
+            echo "STATUS: process exited early with code $?"
+          fi
+          kill "$XVFB_PID" 2>/dev/null || true
+          echo "=== stdout/stderr ==="
+          cat "$OUT" || true
+          echo "=== profile dir ==="
+          ls -la "$PROFILE" || true
+          echo "=== tauri-fatal.log ==="
+          cat "$PROFILE/tauri-fatal.log" || echo "(none)"
+          echo "=== log.txt (last 80 lines) ==="
+          tail -80 "$PROFILE/log.txt" || echo "(no log.txt)"
+          if [ -f "$PROFILE/tauri-fatal.log" ]; then
+            echo "::error::Tauri renderer reported a fatal error (see tauri-fatal.log above)"
+            exit 1
+          fi
+          if [ ! -f "$PROFILE/log.txt" ]; then
+            echo "::error::No log.txt written - renderer did not reach app startup"
+            exit 1
+          fi
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
