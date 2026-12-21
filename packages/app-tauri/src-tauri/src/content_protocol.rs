@@ -205,13 +205,49 @@ fn serve_file(path: &Path, range_header: Option<&str>, media_only: bool) -> Resp
         .expect("valid response")
 }
 
-pub fn handle_request(access: &ContentAccess, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+/// Virtual directory for the app's own static files (see
+/// src/stubs/getAssetPath.ts). Served from the embedded frontend assets, so it
+/// needs no allow-listing and can only ever return files shipped in the app.
+pub const APP_ASSET_PREFIX: &str = "/__joplin_app__/";
+
+/// Looks up an embedded asset by its path relative to the frontend root and
+/// returns (bytes, mime type).
+pub type AssetLookup<'a> = &'a dyn Fn(&str) -> Option<(Vec<u8>, String)>;
+
+fn serve_app_asset(relative: &str, lookup: AssetLookup) -> Response<Vec<u8>> {
+    if relative.split('/').any(|part| part == ".." || part == ".") {
+        return text_response(400, "Invalid asset path");
+    }
+    match lookup(relative) {
+        Some((bytes, mime)) => Response::builder()
+            .status(200)
+            .header("content-type", mime)
+            .header("content-length", bytes.len().to_string())
+            .body(bytes)
+            .expect("valid response"),
+        None => text_response(404, "not found"),
+    }
+}
+
+pub fn handle_request(access: &ContentAccess, request: &Request<Vec<u8>>, assets: AssetLookup) -> Response<Vec<u8>> {
     let uri = request.uri();
     let host = uri.host().unwrap_or("");
 
     let Some(decoded) = percent_decode(uri.path()) else {
         return text_response(400, "Invalid URL (bad percent-encoding)");
     };
+    // Callers build `joplin-content://note-viewer/${absPath}`, so absolute
+    // paths arrive with a doubled slash (`note-viewer//home/...`), as in
+    // Electron; the file URL parsing there tolerates it, so do the same.
+    #[cfg(not(windows))]
+    let decoded = format!("/{}", decoded.trim_start_matches('/'));
+
+    if matches!(host, "note-viewer" | "plugin-webview") {
+        if let Some(relative) = decoded.strip_prefix(APP_ASSET_PREFIX) {
+            return serve_app_asset(relative, assets);
+        }
+    }
+
     // On Windows the path part looks like `/C:/Users/...`.
     #[cfg(windows)]
     let decoded = decoded.trim_start_matches('/').to_string();
@@ -302,6 +338,10 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn no_assets(_: &str) -> Option<(Vec<u8>, String)> {
+        None
+    }
+
     fn request(uri: &str) -> Request<Vec<u8>> {
         Request::builder().uri(uri).body(Vec::new()).unwrap()
     }
@@ -346,10 +386,10 @@ mod tests {
         let encoded = format!("joplin-content://note-viewer{}/a%20b.png", dir.display());
 
         let access = ContentAccess::default();
-        assert_eq!(handle_request(&access, &request(&encoded)).status(), 403);
+        assert_eq!(handle_request(&access, &request(&encoded), &no_assets).status(), 403);
 
         access.0.lock().unwrap().dirs.push(dir.clone());
-        let ok = handle_request(&access, &request(&encoded));
+        let ok = handle_request(&access, &request(&encoded), &no_assets);
         assert_eq!(ok.status(), 200);
         assert_eq!(ok.body(), b"PNGDATA");
         assert_eq!(ok.headers().get("content-type").unwrap(), "image/png");
@@ -364,14 +404,14 @@ mod tests {
 
         let access = ContentAccess::default();
         *access.0.lock().unwrap().files.entry(file.clone()).or_insert(0) += 2;
-        assert_eq!(handle_request(&access, &request(&uri)).status(), 200);
+        assert_eq!(handle_request(&access, &request(&uri), &no_assets).status(), 200);
         // Same logic as content_remove_file, applied twice.
         for _ in 0..2 {
             let mut inner = access.0.lock().unwrap();
             let n = inner.files[&file];
             if n > 1 { inner.files.insert(file.clone(), n - 1); } else { inner.files.remove(&file); }
         }
-        assert_eq!(handle_request(&access, &request(&uri)).status(), 403);
+        assert_eq!(handle_request(&access, &request(&uri), &no_assets).status(), 403);
     }
 
     #[test]
@@ -384,15 +424,15 @@ mod tests {
         access.0.lock().unwrap().dirs.push(allowed.clone());
 
         let uri = format!("joplin-content://note-viewer{}/../secret.txt", allowed.display());
-        assert_eq!(handle_request(&access, &request(&uri)).status(), 403);
+        assert_eq!(handle_request(&access, &request(&uri), &no_assets).status(), 403);
         let uri = format!("joplin-content://note-viewer{}/%2e%2e/secret.txt", allowed.display());
-        assert_eq!(handle_request(&access, &request(&uri)).status(), 403);
+        assert_eq!(handle_request(&access, &request(&uri), &no_assets).status(), 403);
         // A sibling directory sharing the prefix is not "within".
         let sibling = base.join("allowed2");
         fs::create_dir_all(&sibling).unwrap();
         fs::write(sibling.join("x.png"), b"x").unwrap();
         let uri = format!("joplin-content://note-viewer{}/x.png", sibling.display());
-        assert_eq!(handle_request(&access, &request(&uri)).status(), 403);
+        assert_eq!(handle_request(&access, &request(&uri), &no_assets).status(), 403);
     }
 
     #[test]
@@ -404,16 +444,16 @@ mod tests {
         let html = format!("joplin-content://file-media{}/a.html", dir.display());
 
         let access = ContentAccess::default();
-        assert_eq!(handle_request(&access, &request(&format!("{}?access-key=k", img))).status(), 403);
+        assert_eq!(handle_request(&access, &request(&format!("{}?access-key=k", img)), &no_assets).status(), 403);
 
         access.0.lock().unwrap().media_key = Some("k".into());
-        assert_eq!(handle_request(&access, &request(&img)).status(), 403);
-        assert_eq!(handle_request(&access, &request(&format!("{}?access-key=bad", img))).status(), 403);
-        let ok = handle_request(&access, &request(&format!("{}?access-key=k", img)));
+        assert_eq!(handle_request(&access, &request(&img), &no_assets).status(), 403);
+        assert_eq!(handle_request(&access, &request(&format!("{}?access-key=bad", img)), &no_assets).status(), 403);
+        let ok = handle_request(&access, &request(&format!("{}?access-key=k", img)), &no_assets);
         assert_eq!(ok.status(), 200);
         assert_eq!(ok.headers().get("x-content-type-options").unwrap(), "nosniff");
         // Correct key, but not a media file.
-        assert_eq!(handle_request(&access, &request(&format!("{}?access-key=k", html))).status(), 403);
+        assert_eq!(handle_request(&access, &request(&format!("{}?access-key=k", html)), &no_assets).status(), 403);
     }
 
     #[test]
@@ -427,10 +467,28 @@ mod tests {
             .header("range", "bytes=2-5")
             .body(Vec::new())
             .unwrap();
-        let res = handle_request(&access, &req);
+        let res = handle_request(&access, &req, &no_assets);
         assert_eq!(res.status(), 206);
         assert_eq!(res.body(), b"2345");
         assert_eq!(res.headers().get("content-range").unwrap(), "bytes 2-5/10");
+    }
+
+    #[test]
+    fn app_assets_are_served_from_the_embedded_lookup_without_allow_listing() {
+        let access = ContentAccess::default();
+        let lookup = |path: &str| (path == "gui/note-viewer/index.html").then(|| (b"<html>".to_vec(), "text/html".to_string()));
+        let ok = handle_request(&access, &request("joplin-content://note-viewer/__joplin_app__/gui/note-viewer/index.html"), &lookup);
+        assert_eq!(ok.status(), 200);
+        assert_eq!(ok.body(), b"<html>");
+        assert_eq!(ok.headers().get("content-type").unwrap(), "text/html");
+        assert_eq!(handle_request(&access, &request("joplin-content://note-viewer/__joplin_app__/nope.js"), &lookup).status(), 404);
+        assert_eq!(handle_request(&access, &request("joplin-content://note-viewer/__joplin_app__/../etc/passwd"), &lookup).status(), 400);
+        assert_eq!(handle_request(&access, &request("joplin-content://note-viewer/__joplin_app__/a/%2e%2e/b"), &lookup).status(), 400);
+        // The `${prefix}/${absolutePath}` URL form yields a doubled slash.
+        let doubled = handle_request(&access, &request("joplin-content://note-viewer//__joplin_app__/gui/note-viewer/index.html"), &lookup);
+        assert_eq!(doubled.status(), 200);
+        // Not reachable through the media host.
+        assert_eq!(handle_request(&access, &request("joplin-content://file-media/__joplin_app__/gui/note-viewer/index.html"), &lookup).status(), 403);
     }
 
     #[test]
@@ -439,7 +497,7 @@ mod tests {
         let access = ContentAccess::default();
         access.0.lock().unwrap().dirs.push(dir.clone());
         let uri = format!("joplin-content://note-viewer{}/nope.png", dir.display());
-        assert_eq!(handle_request(&access, &request(&uri)).status(), 404);
-        assert_eq!(handle_request(&access, &request("joplin-content://elsewhere/etc/passwd")).status(), 400);
+        assert_eq!(handle_request(&access, &request(&uri), &no_assets).status(), 404);
+        assert_eq!(handle_request(&access, &request("joplin-content://elsewhere/etc/passwd"), &no_assets).status(), 400);
     }
 }

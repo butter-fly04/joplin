@@ -178,7 +178,10 @@ fn main() {
         // still to come (Phase 5).
         .register_uri_scheme_protocol("joplin-content", |ctx, request| {
             let access = ctx.app_handle().state::<content_protocol::ContentAccess>();
-            content_protocol::handle_request(&access, &request)
+            let assets = ctx.app_handle().asset_resolver();
+            content_protocol::handle_request(&access, &request, &|path: &str| {
+                assets.get(path.to_string()).map(|a| (a.bytes, a.mime_type))
+            })
         })
         .invoke_handler(tauri::generate_handler![
             note_save,

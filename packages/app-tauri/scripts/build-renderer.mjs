@@ -63,6 +63,7 @@ const aliasPlugin = {
 			if (p.endsWith('services/electron-context-menu')) return { path: join(stubsDir, 'context-menu.ts') };
 			// chokidar loads readdirp, which calls util.promisify(fs.readdir)
 			// at module scope — cannot evaluate in a WebView. No-op stub.
+			if (p.endsWith('utils/getAssetPath')) return { path: join(stubsDir, 'getAssetPath.ts') };
 			if (p === 'chokidar') return { path: join(stubsDir, 'chokidar.ts') };
 			// fs/fs-extra are backed by the Rust fs_* commands (async only).
 			if (p === 'fs' || p === 'fs/promises' || p === 'fs-extra') {
@@ -175,7 +176,7 @@ writeFileSync(join(distDir, 'boot-diagnostics.js'), `(function () {
 	});
 	window.addEventListener('unhandledrejection', function (ev) {
 		var reason = ev && ev.reason;
-		log('unhandledrejection: ' + ((reason && (reason.stack || reason.message)) || String(reason)));
+		log('unhandledrejection: ' + ((reason && reason.message) ? reason.message + ' | ' : '') + ((reason && reason.stack) || String(reason)));
 	});
 	log('document ready, href=' + location.href + ', internals=' + !!(window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke));
 })();
@@ -211,6 +212,25 @@ if (existsSync(vendorFrom)) {
 } else {
 	console.warn('app-desktop/vendor missing (skipped) — run the app-desktop gulp build for full parity');
 }
+// Static assets that app-desktop loads by relative URL or through getAssetPath()
+// (see src/stubs/getAssetPath.ts): the note viewer iframe and TinyMCE's
+// plugin/icon scripts. Without them the request falls back to index.html.
+for (const rel of [
+	'gui/note-viewer',
+	'gui/NoteEditor/NoteBody/TinyMCE/plugins',
+	'gui/NoteEditor/NoteBody/TinyMCE/styles',
+	'gui/NoteEditor/NoteBody/TinyMCE/icons.js',
+	'gui/NoteEditor/NoteBody/TinyMCE/supportedLocales.js',
+]) {
+	const from = join(appDesktopDir, rel);
+	if (!existsSync(from)) {
+		console.warn(`app-desktop/${rel} missing (skipped) - run the app-desktop build for full parity`);
+		continue;
+	}
+	mkdirSync(dirname(join(distDir, rel)), { recursive: true });
+	cpSync(from, join(distDir, rel), { recursive: true });
+}
+
 // style.min.css @imports 'style/icons/style.css' (the icomoon font behind every
 // `icon-*` toolbar button). Without this directory the import falls back to
 // index.html and those buttons render blank.

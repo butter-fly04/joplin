@@ -37,6 +37,18 @@ export default class FsDriverTauri extends FsDriverBase {
 
 	public constructor(private invoke_: TauriInvoke) {
 		super();
+
+		// Code such as MdToHtml copies individual driver methods onto another
+		// object (e.g. `fsDriver_.exists = options.fsDriver.exists`). FsDriverNode
+		// never touches `this`, so that works there; here every method goes
+		// through this.call_, so bind them all to stay safe when detached.
+		const self = this as unknown as Record<string, unknown>;
+		for (let proto = Object.getPrototypeOf(this); proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+			for (const name of Object.getOwnPropertyNames(proto)) {
+				if (name === 'constructor' || Object.prototype.hasOwnProperty.call(this, name)) continue;
+				if (typeof self[name] === 'function') self[name] = (self[name] as Function).bind(this);
+			}
+		}
 	}
 
 	private async call_<T>(cmd: string, args: Record<string, unknown>): Promise<T> {

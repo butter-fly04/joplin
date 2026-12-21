@@ -84,6 +84,11 @@ const makeWebContents = (): any => ({
 	session: makeSpellCheckerSession(),
 	once: () => undefined,
 	on: () => undefined,
+	// Used by useContextMenu; the native context-menu event doesn't exist in
+	// the Tauri WebView (custom menus come in a later phase).
+	prependListener: () => undefined,
+	off: () => undefined,
+	removeListener: () => undefined,
 	send: () => undefined,
 	setZoomFactor: () => undefined,
 	openDevTools: () => undefined,

@@ -11,6 +11,17 @@ describe('FsDriverTauri', () => {
 		return { driver: new FsDriverTauri(invoke as any), calls };
 	};
 
+	test('methods keep working when detached from the driver (MdToHtml copies them onto its own object)', async () => {
+		const { driver, calls } = makeDriver((cmd) => (cmd === 'fs_exists' ? true : null));
+		const { exists, cacheCssToFile } = driver;
+		expect(await exists('/some/file')).toBe(true);
+		expect(calls[0]).toEqual(['fs_exists', { path: '/some/file' }]);
+		// Inherited from FsDriverBase and uses this.exists / this.writeFile.
+		const detached = { cacheCssToFile };
+		const result = await detached.cacheCssToFile(['body{}']);
+		expect(result.path.endsWith('.css')).toBe(true);
+	});
+
 	test('stat maps Rust stat json and passes through null for missing files', async () => {
 		const { driver } = makeDriver((cmd, args) => {
 			if (cmd !== 'fs_stat') return null;

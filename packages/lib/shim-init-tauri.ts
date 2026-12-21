@@ -1,5 +1,6 @@
 import { Buffer } from 'buffer';
 import shim from './shim';
+import GeolocationNode from './geolocation-node';
 import FsDriverTauri from './fs-driver-tauri';
 import { TauriDatabaseDriver, TauriInvoke } from './database-driver-tauri';
 import FileApiDriverLocal from './file-api-driver-local';
@@ -99,6 +100,9 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 			throw new Error('writeImage is not implemented in the Tauri shim yet (Phase 4)');
 		},
 	} as any;
+
+	// Same as Electron: IP-based lookup when the 'trackLocation' setting is on.
+	shim.Geolocation = GeolocationNode;
 
 	shim.fetch = async (url: string, fetchOptions: any = null) => {
 		return fetch(url, fetchOptions ?? undefined);
