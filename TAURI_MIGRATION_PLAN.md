@@ -215,6 +215,30 @@ notebook+note+tag manually on each OS; jest suites for lib unchanged
 and green; save-latency spot check (§9) recorded. Known-broken list
 (shortcuts/menus/tray/plugins/rich-text quirks) written into §11.
 
+Implementation status — slice A (2026-12-20, branch
+`phase-2-data-layer`): Rust `db_*`/`fs_*` commands with unit tests;
+`TauriDatabaseDriver`/`TauriFsDriver` in `@joplin/lib` (invoke-injected,
+Jest-tested) behind the existing interfaces; driver-selection seam via
+`shim.databaseDriver_` (Electron/Node path unchanged); `shim-init-tauri`
+(browser-safe subset of `shim-init-node`); `services/bridge.ts` Tauri
+detection (Electron path unchanged); full `TauriBridge` (dialogs are
+alert/confirm placeholders, global shortcuts/multi-window/clipper are
+warned no-op stubs for Phase 4); `electron`/`@electron/remote`/Node
+builtin stubs for the browser bundle; `renderer.ts` entry mirroring
+`main-html.ts` bootstrap and reusing the Electron profile directory
+(`~/.config/joplin-desktop`). CI gates: `cargo test`, lib Jest +
+`yarn tsc`, browser bundle compile, release app builds (3 OSes).
+
+Known-broken / deferred after slice A (to burn down in 2b/Phases 3-6):
+file dialogs (attach/import/export pickers), Clipper server (http stub),
+tar/zip archive ops (throw), PDF preview + OCR/pdf tools, `sharp` image
+pipeline (attach-resize), sqlite-vec/ONNX embeddings (absent by design),
+context menus + spellcheck menus, multi-window/alt-instance, tray,
+global hotkeys, custom-protocol file serving (`joplin-content://` still
+404 stub — attachments read path blocked), Windows path separators in
+the `path` stub, sync-target fetch parity (browser fetch + agents),
+`appendFileSync` best-effort queue (ENEX importer ordering).
+
 ## 7. Phase 3 — Editors and rendering parity
 
 Branch: `phase-3-editors`

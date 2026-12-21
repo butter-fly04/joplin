@@ -31,7 +31,6 @@ import time from './time';
 import BaseSyncTarget from './BaseSyncTarget';
 import dns = require('dns');
 import reduxSharedMiddleware from './components/shared/reduxSharedMiddleware';
-import fs = require('fs-extra');
 import { EventEmitter } from 'events';
 import SyncTargetRegistry from './SyncTargetRegistry';
 import SyncTargetFilesystem from './SyncTargetFilesystem';
@@ -733,8 +732,8 @@ export default class BaseApplication {
 	}
 
 	public async readFlagsFromFile(flagPath: string) {
-		if (!fs.existsSync(flagPath)) return {};
-		let flagContent = fs.readFileSync(flagPath, 'utf8');
+		if (!(await shim.fsDriver().exists(flagPath))) return {};
+		let flagContent = await shim.fsDriver().readFile(flagPath, 'utf8');
 		if (!flagContent) return {};
 
 		flagContent = flagContent.trim();
@@ -825,10 +824,10 @@ export default class BaseApplication {
 			// dir cannot be deleted.
 		}
 
-		await fs.mkdirp(profileDir, 0o755);
-		await fs.mkdirp(resourceDir, 0o755);
-		await fs.mkdirp(tempDir, 0o755);
-		await fs.mkdirp(cacheDir, 0o755);
+		await shim.fsDriver().mkdir(profileDir);
+		await shim.fsDriver().mkdir(resourceDir);
+		await shim.fsDriver().mkdir(tempDir);
+		await shim.fsDriver().mkdir(cacheDir);
 
 		// Older versions put externally edited notes in the profile dir as "edit-<id>.md". They now
 		// go in the temp dir, which is cleared above.
@@ -858,7 +857,7 @@ export default class BaseApplication {
 		appLogger.info(`Profile directory: ${profileDir}`);
 		appLogger.info(`Root profile directory: ${rootProfileDir}`);
 
-		this.database_ = new JoplinDatabase(new DatabaseDriverNode());
+		this.database_ = new JoplinDatabase(shim.databaseDriver_ ? shim.databaseDriver_() : new DatabaseDriverNode());
 		this.database_.setLogExcludedQueryTypes(['SELECT']);
 		this.database_.setLogger(globalLogger);
 
@@ -890,10 +889,10 @@ export default class BaseApplication {
 		Setting.setValue('altInstanceId', altInstanceId);
 
 		const safeModeFlagFile = join(profileDir, safeModeFlagFilename);
-		if (await fs.pathExists(safeModeFlagFile) && fs.readFileSync(safeModeFlagFile, 'utf8') === 'true') {
+		if (await shim.fsDriver().exists(safeModeFlagFile) && await shim.fsDriver().readFile(safeModeFlagFile, 'utf8') === 'true') {
 			appLogger.info(`Safe mode enabled because of file: ${safeModeFlagFile}`);
 			Setting.setValue('isSafeMode', true);
-			fs.removeSync(safeModeFlagFile);
+			await shim.fsDriver().remove(safeModeFlagFile);
 		}
 
 		if (Setting.value('firstStart')) {
