@@ -34,3 +34,11 @@ On Linux you need Tauri's system deps first (e.g. Debian/Ubuntu:
 `libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev librsvg2-dev patchelf`).
 CI (`.github/workflows/tauri-skeleton.yml`) builds the same thing on
 Ubuntu/Windows/macOS and uploads the binaries as artifacts.
+
+## Profile directory
+
+By default the Tauri build uses its own profile, `~/.config/joplin-tauri-desktop`,
+and never touches the Electron profile. This lib migrates the database to its
+schema version on open, and an older Electron release then refuses that profile
+("Unknown profile version"). To try a real profile, **back it up first** and pass
+it explicitly: `joplin-tauri-skeleton --profile ~/.config/joplin-desktop`.

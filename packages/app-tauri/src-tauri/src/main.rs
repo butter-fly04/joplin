@@ -4,13 +4,14 @@
 // db_* / fs_* commands below.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod content_protocol;
 mod db;
 mod fs_ops;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{http::Response, Manager};
+use tauri::Manager;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -163,6 +164,7 @@ fn app_restart() -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .manage(db::DbState(Mutex::new(None)))
+        .manage(content_protocol::ContentAccess::default())
         // Headless CI has no visible WebView console; log page loads to
         // stdout so the smoke test can see whether the bundle loaded.
         .on_page_load(|_webview, payload| {
@@ -172,14 +174,11 @@ fn main() {
                 payload.url()
             );
         })
-        // Phase 1 stub: proves custom-protocol registration works.
-        // Real attachment/plugin serving lands in Phases 3 and 5.
-        .register_uri_scheme_protocol("joplin-content", |_ctx, _request| {
-            Response::builder()
-                .status(404)
-                .header("content-type", "text/plain")
-                .body(b"joplin-content:// not implemented yet (Phase 1 stub)".to_vec())
-                .expect("valid 404 response")
+        // Attachments / note viewer files / media. `joplin-plugin://` is
+        // still to come (Phase 5).
+        .register_uri_scheme_protocol("joplin-content", |ctx, request| {
+            let access = ctx.app_handle().state::<content_protocol::ContentAccess>();
+            content_protocol::handle_request(&access, &request)
         })
         .invoke_handler(tauri::generate_handler![
             note_save,
@@ -188,6 +187,10 @@ fn main() {
             app_paths,
             open_external,
             app_restart,
+            content_protocol::content_allow_dir,
+            content_protocol::content_allow_file,
+            content_protocol::content_remove_file,
+            content_protocol::content_set_media_key,
             db::db_open,
             db::db_close,
             db::db_select_one,

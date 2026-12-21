@@ -82,13 +82,17 @@ async function main() {
 	const altInstanceId = flagValue(argv, '--alt-instance-id') ?? '';
 	const profileFromArgs = flagValue(argv, '--profile');
 
-	// Mirror lib/determineBaseAppDirs (minus portable mode): the Tauri
-	// build intentionally reuses the Electron profile directory.
+	// Mirror lib/determineBaseAppDirs (minus portable mode), but with its own
+	// default directory. Opening an existing Electron profile migrates its
+	// database to this lib's schema version, after which an older Electron
+	// release refuses to start ("Unknown profile version"). To work on a
+	// real profile, back it up first and pass it explicitly, e.g.
+	// `--profile ~/.config/joplin-desktop`.
 	let profileDir: string;
 	if (profileFromArgs) {
 		profileDir = profileFromArgs;
 	} else {
-		profileDir = `${paths.homeDir}/.config/joplin${env === 'dev' ? 'dev' : ''}-desktop${altInstanceId ? `-${altInstanceId}` : ''}`;
+		profileDir = `${paths.homeDir}/.config/joplin${env === 'dev' ? 'dev' : ''}-tauri-desktop${altInstanceId ? `-${altInstanceId}` : ''}`;
 	}
 	fatalLogDir = profileDir;
 

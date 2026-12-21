@@ -356,18 +356,41 @@ export default class TauriBridge {
 		const closeWindow = () => {
 			void getCurrentWindow().close().catch(() => globalThis.close());
 		};
-		// Phase 2: attachments/plugins are served by a 404 stub protocol
-		// in main.rs, so these handlers are no-ops. Real access control
-		// and content serving arrive with `joplin-content://` in Phase 3.
+		// Attachments and note-viewer files are served by the Rust
+		// `joplin-content://` handler (src-tauri/src/content_protocol.rs),
+		// which only reads paths registered here. The calls are fire-and-forget
+		// because the Electron interface is synchronous.
+		const ignoreError = () => undefined;
+		const allowFile = (path: string) => {
+			void invoke('content_allow_file', { path }).catch(ignoreError);
+			return {
+				remove: () => {
+					void invoke('content_remove_file', { path }).catch(ignoreError);
+				},
+			};
+		};
+		let mediaAccessKey: string | null = null;
 		const contentProtocolHandler: any = {
-			mediaAccessEnabled: false,
-			allowReadAccessToDirectory: (_path: string) => undefined,
-			allowReadAccessToFile: (_path: string) => ({ remove: () => undefined }),
-			allowReadAccessToFiles: (_paths: string[]) => ({ remove: () => undefined }),
-			setMediaAccessEnabled: (enabled: boolean) => {
-				contentProtocolHandler.mediaAccessEnabled = enabled;
+			allowReadAccessToDirectory: (path: string) => {
+				void invoke('content_allow_dir', { path }).catch(ignoreError);
 			},
-			getMediaAccessKey: () => '',
+			allowReadAccessToFile: allowFile,
+			allowReadAccessToFiles: (paths: string[]) => {
+				const handles = paths.map(allowFile);
+				return { remove: () => handles.forEach(h => h.remove()) };
+			},
+			setMediaAccessEnabled: (enabled: boolean) => {
+				if (enabled) {
+					if (!mediaAccessKey) {
+						const bytes = crypto.getRandomValues(new Uint8Array(24));
+						mediaAccessKey = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+					}
+				} else {
+					mediaAccessKey = null;
+				}
+				void invoke('content_set_media_key', { key: mediaAccessKey }).catch(ignoreError);
+			},
+			getMediaAccessKey: () => mediaAccessKey,
 		};
 		const pluginProtocolHandler: any = {
 			registerContentScript: (id: string, _js: string) => ({

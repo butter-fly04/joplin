@@ -211,6 +211,15 @@ if (existsSync(vendorFrom)) {
 } else {
 	console.warn('app-desktop/vendor missing (skipped) — run the app-desktop gulp build for full parity');
 }
+// style.min.css @imports 'style/icons/style.css' (the icomoon font behind every
+// `icon-*` toolbar button). Without this directory the import falls back to
+// index.html and those buttons render blank.
+const styleDirFrom = join(appDesktopDir, 'style');
+if (existsSync(styleDirFrom)) {
+	cpSync(styleDirFrom, join(distDir, 'style'), { recursive: true });
+} else {
+	console.warn('app-desktop/style missing (skipped) — toolbar icons will be blank');
+}
 writeFileSync(join(distDir, 'index.html'), indexHtml);
 
 // Stylesheet: app-desktop's compiled style.min.css if present.
