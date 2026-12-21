@@ -7,7 +7,7 @@
 // @joplin/lib etc. exist as compiled JS, plus
 // `npm install --prefix packages/app-tauri` for esbuild/@tauri-apps/api.
 import * as esbuild from 'esbuild';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,6 +33,20 @@ const pkgFile = (pkg, file = 'index.js') => resolveExisting(
 	join(repoRoot, 'node_modules', pkg, file),
 	join(rootDir, 'node_modules', pkg, file),
 );
+
+// Always resolve @joplin/* to the workspace packages. Yarn links them inside
+// each package's own node_modules, so from app-tauri a bare '@joplin/utils'
+// can instead find an unrelated hoisted npm copy (e.g. v2.x) at the repo root.
+// That bundled two copies of modules such as Logger, so app.ts saw an
+// uninitialised Logger.globalLogger ("logFilePath is not a function").
+const workspaceAliases = {};
+const packagesDir = join(repoRoot, 'packages');
+for (const dir of readdirSync(packagesDir)) {
+	const manifest = join(packagesDir, dir, 'package.json');
+	if (!existsSync(manifest)) continue;
+	const { name } = JSON.parse(readFileSync(manifest, 'utf8'));
+	if (name && name.startsWith('@joplin/')) workspaceAliases[name] = join(packagesDir, dir);
+}
 
 const aliasPlugin = {
 	name: 'joplin-tauri-phase2-aliases',
@@ -120,6 +134,7 @@ await esbuild.build({
 	// renderer.ts then misses the copy BaseApplication reads ("SET_ME constant
 	// has not been set: appId").
 	resolveExtensions: ['.js', '.tsx', '.ts', '.jsx', '.mjs', '.cjs', '.css', '.json'],
+	alias: workspaceAliases,
 	plugins: [aliasPlugin],
 });
 
