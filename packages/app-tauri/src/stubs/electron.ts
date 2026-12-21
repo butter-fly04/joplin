@@ -3,6 +3,8 @@
 // inert until the corresponding Phase 4/5 work replaces it with real
 // Tauri implementations. The Electron bundle does not use this file.
 
+import { onContextMenuEvent, offContextMenuEvent, setMenuBarVisibility } from './menu';
+
 type Handler = (...args: any[]) => void;
 
 const handlers = new Map<string, Set<Handler>>();
@@ -42,33 +44,8 @@ export const ipcRenderer = {
 	postMessage(_channel: string, _message: any, _transfer?: any[]) {},
 };
 
-export class MenuItem {
-	public [key: string]: any;
-	public constructor(options: any = {}) {
-		Object.assign(this, options);
-	}
-}
-
-const makeMenu = (template?: any) => ({
-	template,
-	popup: (_options?: any) => undefined,
-	append: (_item: any) => undefined,
-	getMenuItemById: (_id: string) => null,
-	items: [] as any[],
-});
-
-export class Menu {
-	public static buildFromTemplate(template: any[]) {
-		return makeMenu(template);
-	}
-	public static setApplicationMenu(_menu: any) {}
-	// Phase 2 has no native menu; MenuBar's helpers handle a missing item.
-	public static getApplicationMenu() {
-		return makeMenu();
-	}
-	public popup(_options?: any) {}
-	public append(_item: any) {}
-}
+// Real in-page implementation (Phase 4): see ./menu.ts.
+export { Menu, MenuItem } from './menu';
 
 // SpellCheckerServiceDriverNative uses webContents.session; spell-checking is
 // not available in the Tauri WebView, so every call is a no-op.
@@ -83,12 +60,20 @@ const makeSpellCheckerSession = (): any => ({
 const makeWebContents = (): any => ({
 	session: makeSpellCheckerSession(),
 	once: () => undefined,
-	on: () => undefined,
-	// Used by useContextMenu; the native context-menu event doesn't exist in
-	// the Tauri WebView (custom menus come in a later phase).
-	prependListener: () => undefined,
-	off: () => undefined,
-	removeListener: () => undefined,
+	// 'context-menu' is synthesized from DOM contextmenu events (menu.ts);
+	// other Electron webContents events don't exist in the Tauri WebView.
+	on: (event: string, listener: any) => {
+		if (event === 'context-menu') onContextMenuEvent(listener);
+	},
+	prependListener: (event: string, listener: any) => {
+		if (event === 'context-menu') onContextMenuEvent(listener);
+	},
+	off: (event: string, listener: any) => {
+		if (event === 'context-menu') offContextMenuEvent(listener);
+	},
+	removeListener: (event: string, listener: any) => {
+		if (event === 'context-menu') offContextMenuEvent(listener);
+	},
 	send: () => undefined,
 	setZoomFactor: () => undefined,
 	openDevTools: () => undefined,
@@ -105,6 +90,8 @@ export const makeWindowStub = (): any => {
 		isVisible: () => true,
 		isFocused: () => true,
 		isMinimized: () => false,
+		setMenuBarVisibility: (visible: boolean) => setMenuBarVisibility(visible),
+		setAutoHideMenuBar: () => undefined,
 	};
 	return new Proxy(target, {
 		get(t, prop) {

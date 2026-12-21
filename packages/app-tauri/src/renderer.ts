@@ -23,6 +23,11 @@ const flagValue = (argv: string[], flag: string): string | null => {
 	return argv[idx + 1] || null;
 };
 
+// WebKitGTK/WKWebView don't implement the Local Font Access API that the
+// Appearance settings use to list fonts; an empty list keeps that screen working.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- non-standard API
+if (!(window as any).queryLocalFonts) (window as any).queryLocalFonts = async () => [];
+
 const detectPlatform = (): string => {
 	const ua = navigator.userAgent;
 	if (/windows/i.test(ua)) return 'win32';
