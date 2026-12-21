@@ -394,6 +394,14 @@ class Application extends BaseApplication {
 	}
 
 	private async setupOcrService() {
+		// Tauri Phase 2: Tesseract workers are loaded from a filesystem path
+		// (bridge().buildDir()), which the WebView cannot serve yet. Keep OCR
+		// off until the worker assets are served over the custom protocol.
+		if (!shim.isElectron()) {
+			Setting.setValue('ocr.enabled', false);
+			return;
+		}
+
 		if (Setting.value('ocr.clearLanguageDataCache')) {
 			Setting.setValue('ocr.clearLanguageDataCache', false);
 			try {

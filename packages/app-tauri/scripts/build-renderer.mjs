@@ -7,7 +7,7 @@
 // @joplin/lib etc. exist as compiled JS, plus
 // `npm install --prefix packages/app-tauri` for esbuild/@tauri-apps/api.
 import * as esbuild from 'esbuild';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,6 +58,7 @@ const aliasPlugin = {
 			if (p === 'execa') return { path: join(stubsDir, 'execa.ts') };
 			if (p === 'undici') return { path: join(stubsDir, 'undici.ts') };
 			if (p === 'path') return { path: join(stubsDir, 'path.ts') };
+			if (p === 'events') return { path: join(stubsDir, 'events.ts') };
 			// Buffer/util have usable browser polyfill packages.
 			if (raw === 'node:buffer') {
 				const found = pkgFile('buffer');
@@ -112,6 +113,13 @@ await esbuild.build({
 		__filename: '"./renderer.bundle.js"',
 		global: 'window',
 	},
+	// Prefer the compiled .js (see prerequisites above) over the .ts source for
+	// extensionless imports. Otherwise relative imports inside compiled lib code
+	// pick Foo.ts while bare '@joplin/lib/foo' imports pick Foo.js, bundling two
+	// copies of modules like Setting - and Setting.setConstant('appId') in
+	// renderer.ts then misses the copy BaseApplication reads ("SET_ME constant
+	// has not been set: appId").
+	resolveExtensions: ['.js', '.tsx', '.ts', '.jsx', '.mjs', '.cjs', '.css', '.json'],
 	plugins: [aliasPlugin],
 });
 
@@ -177,6 +185,16 @@ for (const [src, dest] of vendorCopies) {
 		indexHtml = indexHtml.replace(new RegExp(`<script src="\\.${src}"></script>`), '');
 		console.warn(`vendor asset missing (skipped): ${src} — run app-desktop gulp build for full parity`);
 	}
+}
+// The editors, emoji picker, icon font etc. load more files from
+// bridge.vendorDir() ('vendor') at runtime (tinymce, codemirror, fontawesome,
+// emoji-button, loadEmojiLib.js, ...). Without them those requests fall back
+// to index.html and the renderer throws "SyntaxError: Unexpected token '<'".
+const vendorFrom = join(appDesktopDir, 'vendor');
+if (existsSync(vendorFrom)) {
+	cpSync(vendorFrom, join(distDir, 'vendor'), { recursive: true });
+} else {
+	console.warn('app-desktop/vendor missing (skipped) — run the app-desktop gulp build for full parity');
 }
 writeFileSync(join(distDir, 'index.html'), indexHtml);
 

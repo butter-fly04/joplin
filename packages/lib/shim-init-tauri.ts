@@ -4,7 +4,13 @@ import FsDriverTauri from './fs-driver-tauri';
 import { TauriDatabaseDriver, TauriInvoke } from './database-driver-tauri';
 import FileApiDriverLocal from './file-api-driver-local';
 import crypto from './services/e2ee/crypto';
-import { closestSupportedLocale, defaultLocale, setLocale } from './locale';
+import { _, closestSupportedLocale, defaultLocale, setLocale } from './locale';
+import Resource from './models/Resource';
+import BaseItem from './models/BaseItem';
+import { basename, fileExtension, safeFileExtension } from './path-utils';
+import * as mimeUtils from './mime-utils';
+import { ResourceEntity } from './services/database/types';
+import { CreateResourceFromPathOptions } from './shim';
 
 // Shim init for the Tauri desktop renderer (Phase 2). Mirrors the
 // browser-safe parts of shim-init-node.ts; Node-only capabilities
@@ -125,6 +131,52 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 			}
 			throw error;
 		}
+	};
+
+	// Used by the first-run welcome notes and by attachments. Unlike
+	// shim-init-node this does not resize large images or sniff the file type
+	// from content (both need Node-only libraries); the mime type comes from the
+	// file name.
+	shim.createResourceFromPath = async function(filePath: string, defaultProps: ResourceEntity = null, options: CreateResourceFromPathOptions = null) {
+		const destinationResourceId = options?.destinationResourceId ?? '';
+		const userSideValidation = !!options?.userSideValidation;
+		const isUpdate = !!destinationResourceId;
+
+		if (!(await fsDriver.exists(filePath))) throw new Error(_('Cannot access %s', filePath));
+
+		defaultProps = defaultProps ? defaultProps : {};
+
+		const resourceId = isUpdate ? destinationResourceId : (defaultProps.id ? defaultProps.id : BaseItem.generateUuid());
+
+		let resource: ResourceEntity = isUpdate ? {} : Resource.new();
+		resource.id = resourceId;
+
+		// On update the mime type follows the new file, but the title is kept.
+		resource.mime = mimeUtils.fromFilename(filePath) || 'application/octet-stream';
+		if (!isUpdate) resource.title = basename(filePath);
+		resource.file_extension = safeFileExtension(fileExtension(filePath));
+
+		const targetPath = Resource.fullPath(resource);
+		await fsDriver.copy(filePath, targetPath);
+
+		// Only title and id are honoured from defaultProps.
+		if ('title' in defaultProps) resource.title = defaultProps.title;
+
+		if (!(await fsDriver.waitTillExists(targetPath))) throw new Error(`Resource file was not created: ${targetPath}`);
+
+		resource.size = (await fsDriver.stat(targetPath)).size;
+
+		const saveOptions: { isNew: boolean; userSideValidation?: boolean } = { isNew: !isUpdate };
+		if (userSideValidation) saveOptions.userSideValidation = true;
+
+		if (!isUpdate) return Resource.save(resource, saveOptions);
+
+		const tempPath = `${targetPath}.tmp`;
+		await fsDriver.move(targetPath, tempPath);
+		resource = await Resource.save(resource, saveOptions);
+		await Resource.updateResourceBlobContent(resource.id, tempPath);
+		await fsDriver.remove(tempPath);
+		return resource;
 	};
 
 	shim.uploadBlob = async function(url: string, uploadOptions: any) {

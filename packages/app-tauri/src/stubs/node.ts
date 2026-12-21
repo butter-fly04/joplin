@@ -47,8 +47,26 @@ export class EventEmitter {
 		return this;
 	}
 	public emit(event: string, ...args: any[]) {
-		for (const h of this.listeners_.get(event) ?? []) (h as any)(...args);
-		return true;
+		// Copy first: `once` wrappers remove themselves while we iterate.
+		const list = [...(this.listeners_.get(event) ?? [])];
+		for (const h of list) (h as any)(...args);
+		return list.length > 0;
+	}
+	public listeners(event: string) {
+		return [...(this.listeners_.get(event) ?? [])];
+	}
+	public rawListeners(event: string) {
+		return this.listeners(event);
+	}
+	public eventNames() {
+		return [...this.listeners_.keys()];
+	}
+	public getMaxListeners() {
+		return 10;
+	}
+	public prependListener(event: string, handler: Function) {
+		this.listeners_.set(event, [handler, ...(this.listeners_.get(event) ?? [])]);
+		return this;
 	}
 	public setMaxListeners(_n: number) {
 		return this;
@@ -88,7 +106,12 @@ for (const name of fsNames) {
 	(exportsLike as any)[name] = makeFn(`fs.${name}`);
 }
 function exportsLike() {}
-(exportsLike as any).promises = new Proxy({}, { get: (_t, p) => makeFn(`fs.promises.${String(p)}`) });
+// All Node builtins share this module, so fs.promises and dns.promises must
+// share one `promises` export. Names that dns.promises defines resolve to the
+// dns stubs; everything else is an fs.promises stub function.
+(exportsLike as any).promises = new Proxy({}, {
+	get: (_t, p) => (typeof p === 'string' && p in dnsPromises) ? (dnsPromises as any)[p] : makeFn(`fs.promises.${String(p)}`),
+});
 (exportsLike as any).constants = {};
 export const readFileSync = (exportsLike as any).readFileSync;
 export const writeFileSync = (exportsLike as any).writeFileSync;
@@ -156,6 +179,14 @@ export class Resolver extends EventEmitter {
 	public resolve4 = makeFn('dns.Resolver.resolve4');
 	public resolve6 = makeFn('dns.Resolver.resolve6');
 }
+// Not exported: merged into the shared `promises` export above.
+const dnsPromises = {
+	lookup: makeFn('dns.promises.lookup'),
+	resolve: makeFn('dns.promises.resolve'),
+	setDefaultResultOrder,
+	getDefaultResultOrder,
+	Resolver,
+};
 export const Script = makeFn('vm.Script');
 export const runInThisContext = makeFn('vm.runInThisContext');
 export const compileFunction = makeFn('vm.compileFunction');
@@ -224,7 +255,60 @@ export const randomBytes = (size: number) => {
 	return arr;
 };
 export const randomUUID = () => globalThis.crypto.randomUUID();
-export const createHash = makeFn('crypto.createHash');
+// Synchronous SHA-1 (the note list hashes its render dependencies with it).
+// Other algorithms need a real implementation (SubtleCrypto is async-only).
+function sha1(bytes: Uint8Array): Uint8Array {
+	const rotl = (n: number, b: number) => (n << b) | (n >>> (32 - b));
+	const len = bytes.length;
+	const padded = new Uint8Array(((len + 8) >> 6 << 6) + 64);
+	padded.set(bytes);
+	padded[len] = 0x80;
+	const view = new DataView(padded.buffer);
+	view.setUint32(padded.length - 8, Math.floor((len * 8) / 0x100000000));
+	view.setUint32(padded.length - 4, (len * 8) >>> 0);
+	let h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
+	const w = new Array<number>(80);
+	for (let off = 0; off < padded.length; off += 64) {
+		for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+		for (let i = 16; i < 80; i++) w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+		let a = h0, b = h1, c = h2, d = h3, e = h4;
+		for (let i = 0; i < 80; i++) {
+			let f: number, k: number;
+			if (i < 20) { f = (b & c) | (~b & d); k = 0x5A827999; }
+			else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+			else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+			else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+			const t = (rotl(a, 5) + f + e + k + w[i]) >>> 0;
+			e = d; d = c; c = rotl(b, 30) >>> 0; b = a; a = t;
+		}
+		h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0; h4 = (h4 + e) >>> 0;
+	}
+	const out = new Uint8Array(20);
+	const outView = new DataView(out.buffer);
+	[h0, h1, h2, h3, h4].forEach((h, i) => outView.setUint32(i * 4, h));
+	return out;
+}
+
+export const createHash = (algorithm: string) => {
+	if (algorithm.toLowerCase() !== 'sha1') throw new Error(`Node builtin 'crypto.createHash(${algorithm})' is not available in the Tauri renderer yet (Phase 2 stub)`);
+	const chunks: Uint8Array[] = [];
+	const hash = {
+		update(data: string | Uint8Array) {
+			chunks.push(typeof data === 'string' ? new TextEncoder().encode(data) : data);
+			return hash;
+		},
+		digest(encoding?: 'hex' | 'base64') {
+			const all = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+			let pos = 0;
+			for (const c of chunks) { all.set(c, pos); pos += c.length; }
+			const digest = sha1(all);
+			if (encoding === 'hex') return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+			if (encoding === 'base64') return btoa(String.fromCharCode(...digest));
+			return digest;
+		},
+	};
+	return hash;
+};
 export const createHmac = makeFn('crypto.createHmac');
 export const timingSafeEqual = (a: Uint8Array, b: Uint8Array) => {
 	if (a.length !== b.length) return false;

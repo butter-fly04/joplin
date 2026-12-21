@@ -207,7 +207,15 @@ pub fn fs_read_dir(path: String) -> Result<Vec<DirEntryJson>, String> {
 pub fn fs_set_timestamp(path: String, mtime_ms: i64) -> Result<(), String> {
     let modified = std::time::UNIX_EPOCH + std::time::Duration::from_millis(mtime_ms.max(0) as u64);
     let times = std::fs::FileTimes::new().set_modified(modified);
-    std::fs::set_times(&path, times).map_err(|e| e.to_string())
+    // `std::fs::set_times` is still unstable; `File::set_times` is stable
+    // (1.75+). Windows needs write access to set times; on Unix a directory
+    // can't be opened for writing, so fall back to a read-only handle.
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .or_else(|_| std::fs::File::open(&path))
+        .map_err(|e| e.to_string())?;
+    file.set_times(times).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

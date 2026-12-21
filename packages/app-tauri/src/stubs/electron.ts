@@ -53,6 +53,8 @@ const makeMenu = (template?: any) => ({
 	template,
 	popup: (_options?: any) => undefined,
 	append: (_item: any) => undefined,
+	getMenuItemById: (_id: string) => null,
+	items: [] as any[],
 });
 
 export class Menu {
@@ -60,11 +62,26 @@ export class Menu {
 		return makeMenu(template);
 	}
 	public static setApplicationMenu(_menu: any) {}
+	// Phase 2 has no native menu; MenuBar's helpers handle a missing item.
+	public static getApplicationMenu() {
+		return makeMenu();
+	}
 	public popup(_options?: any) {}
 	public append(_item: any) {}
 }
 
+// SpellCheckerServiceDriverNative uses webContents.session; spell-checking is
+// not available in the Tauri WebView, so every call is a no-op.
+const makeSpellCheckerSession = (): any => ({
+	availableSpellCheckerLanguages: [],
+	setSpellCheckerLanguages: () => undefined,
+	setSpellCheckerEnabled: () => undefined,
+	getSpellCheckerLanguages: () => [],
+	addWordToSpellCheckerDictionary: () => false,
+});
+
 const makeWebContents = (): any => ({
+	session: makeSpellCheckerSession(),
 	once: () => undefined,
 	on: () => undefined,
 	send: () => undefined,

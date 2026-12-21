@@ -377,6 +377,8 @@ export default class TauriBridge {
 		};
 		return {
 			electronApp: () => appStub,
+			// Used by MainScreen to handle a joplin:// URL the app was launched with.
+			initialCallbackUrl: () => null,
 			buildDir: () => data.appDataDir,
 			env: () => data.env,
 			processArgv: () => data.argv,
