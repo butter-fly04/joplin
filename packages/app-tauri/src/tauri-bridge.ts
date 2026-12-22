@@ -300,11 +300,23 @@ export default class TauriBridge {
 		console.warn('menuPopupFromTemplate is not implemented in the Tauri bridge yet (Phase 4)');
 	}
 
-	public updateGlobalHotkey(_accelerator: string) {
-		console.warn('Global hotkeys are not implemented in the Tauri bridge yet (Phase 4)');
+	private registeredGlobalHotkey_ = '';
+
+	public updateGlobalHotkey(accelerator: string) {
+		if (accelerator === this.registeredGlobalHotkey_) return;
+		this.registeredGlobalHotkey_ = accelerator;
+		invoke('global_hotkey_set', { accelerator }).catch((error) => {
+			// Typically an invalid accelerator, or a session without global shortcut
+			// support (e.g. Wayland): don't keep claiming it is registered.
+			this.registeredGlobalHotkey_ = '';
+			console.warn(`Bridge: Failed to register global shortcut "${accelerator}":`, error);
+		});
 	}
 
-	public unregisterGlobalHotkey() {}
+	public unregisterGlobalHotkey() {
+		this.registeredGlobalHotkey_ = '';
+		void invoke('global_hotkey_clear').catch(() => undefined);
+	}
 
 	public safeStorage = {
 		isEncryptionAvailable: () => false,

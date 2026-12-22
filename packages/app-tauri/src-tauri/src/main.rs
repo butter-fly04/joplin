@@ -7,11 +7,12 @@
 mod content_protocol;
 mod db;
 mod fs_ops;
+mod shell;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,8 +163,21 @@ fn app_restart() -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Must be the first plugin. A second launch focuses the running window and
+    // forwards its argv (deep links, Phase 4 item 7) to the renderer.
+    let args: Vec<String> = std::env::args().collect();
+    if shell::wants_single_instance(&args) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            shell::show_main_window(app);
+            let _ = app.emit("second-instance", argv);
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(shell::HotkeyState::default())
         .manage(db::DbState(Mutex::new(None)))
         .manage(content_protocol::ContentAccess::default())
         // Headless CI has no visible WebView console; log page loads to
@@ -191,6 +205,8 @@ fn main() {
             app_paths,
             open_external,
             app_restart,
+            shell::global_hotkey_set,
+            shell::global_hotkey_clear,
             content_protocol::content_allow_dir,
             content_protocol::content_allow_file,
             content_protocol::content_remove_file,
