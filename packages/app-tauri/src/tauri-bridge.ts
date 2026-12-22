@@ -5,6 +5,8 @@
 // implemented in Phase 4 — see TAURI_MIGRATION_PLAN.md §8.
 import * as nativeDialogs from './dialogs';
 import { invoke } from '@tauri-apps/api/core';
+import { isCallbackUrl } from '../../lib/callbackUrlUtils';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Menu, MenuItem, makeWindowStub, nativeImage } from './stubs/electron';
 import isSafeToOpen from '../../app-desktop/utils/isSafeToOpen';
@@ -399,9 +401,14 @@ export default class TauriBridge {
 			requestSingleInstanceLock: () => true,
 			hasSingleInstanceLock: () => true,
 		};
+		// Quit really exits; the window's close button only hides to the tray
+		// while the tray icon is shown (handled in Rust).
 		const closeWindow = () => {
-			void getCurrentWindow().close().catch(() => globalThis.close());
+			void invoke('app_exit').catch(() => globalThis.close());
 		};
+		let trayHandlers: (()=> void)[] = [];
+		let trayListenerStarted = false;
+		let trayIsShown = false;
 		// Attachments and note-viewer files are served by the Rust
 		// `joplin-content://` handler (src-tauri/src/content_protocol.rs),
 		// which only reads paths registered here. The calls are fire-and-forget
@@ -447,7 +454,7 @@ export default class TauriBridge {
 		return {
 			electronApp: () => appStub,
 			// Used by MainScreen to handle a joplin:// URL the app was launched with.
-			initialCallbackUrl: () => null,
+			initialCallbackUrl: () => data.argv.find(arg => isCallbackUrl(arg)) ?? null,
 			buildDir: () => data.appDataDir,
 			env: () => data.env,
 			processArgv: () => data.argv,
@@ -470,10 +477,28 @@ export default class TauriBridge {
 			registerPluginWindow: () => undefined,
 			getContentProtocolHandler: () => contentProtocolHandler,
 			getPluginProtocolHandler: () => pluginProtocolHandler,
-			// Tray support arrives in Phase 4.
-			trayShown: () => false,
-			createTray: (_contextMenu: any) => undefined,
-			destroyTray: () => undefined,
+			trayShown: () => trayIsShown,
+			createTray: (contextMenu: Menu) => {
+				const items = contextMenu.items.filter((i: any) => i.visible !== false);
+				trayHandlers = items.map((i: any) => () => i.click?.(i, null, {}));
+				if (!trayListenerStarted) {
+					trayListenerStarted = true;
+					void listen<number>('tray-menu-click', e => trayHandlers[e.payload]?.());
+				}
+				trayIsShown = true;
+				invoke('tray_set', {
+					items: items.map((i: any) => ({ label: (i.label ?? '').replace(/&(?!&)/g, ''), separator: i.type === 'separator' })),
+					tooltip: 'Joplin',
+					dev: false,
+				}).catch((error) => {
+					trayIsShown = false;
+					console.warn('Cannot create tray icon', error);
+				});
+			},
+			destroyTray: () => {
+				trayIsShown = false;
+				void invoke('tray_destroy').catch(() => undefined);
+			},
 			accessibilitySupportEnabled: false,
 			setAccessibilitySupportEnabled: () => undefined,
 			name: 'joplin-desktop',

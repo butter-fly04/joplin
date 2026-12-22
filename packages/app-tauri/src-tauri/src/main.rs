@@ -177,7 +177,31 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .setup(|app| {
+            // macOS delivers joplin:// URLs as events rather than argv. The
+            // scheme is registered by the installer/bundle, not at runtime, so
+            // a development build never steals the handler from an installed Joplin.
+            use tauri_plugin_deep_link::DeepLinkExt;
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                let urls: Vec<String> = event.urls().iter().map(|u| u.to_string()).collect();
+                let _ = handle.emit("open-url", urls);
+            });
+            Ok(())
+        })
         .manage(shell::HotkeyState::default())
+        .manage(shell::TrayState::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let tray = window.state::<shell::TrayState>();
+                if window.label() == "main" && tray.close_to_tray.load(std::sync::atomic::Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .manage(db::DbState(Mutex::new(None)))
         .manage(content_protocol::ContentAccess::default())
         // Headless CI has no visible WebView console; log page loads to
@@ -207,6 +231,10 @@ fn main() {
             app_restart,
             shell::global_hotkey_set,
             shell::global_hotkey_clear,
+            shell::tray_set,
+            shell::tray_destroy,
+            shell::app_exit,
+            shell::notify_show,
             content_protocol::content_allow_dir,
             content_protocol::content_allow_file,
             content_protocol::content_remove_file,

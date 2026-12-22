@@ -19,6 +19,13 @@
       "csp": "default-src 'self' joplin-content://* tauri: asset:; connect-src 'self' * http://* https://* joplin-content://* blob: ipc: http://ipc.localhost; style-src 'unsafe-inline' 'self' blob: joplin-content://* https://* http://* asset:; child-src 'self' joplin-content://* https://*.youtube.com https://*.youtube-nocookie.com; script-src 'self' joplin-plugin://* joplin-content://* asset:; media-src 'self' * blob: data: https://* http://* joplin-content://*; img-src 'self' blob: data: http://* https://* joplin-content://* asset:; font-src 'self' http://* https://* blob: data: joplin-content://* asset:; frame-src 'self' joplin-content://* https://*.youtube.com https://*.youtube-nocookie.com"
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["joplin"]
+      }
+    }
+  },
   "bundle": {
     "active": false
   }

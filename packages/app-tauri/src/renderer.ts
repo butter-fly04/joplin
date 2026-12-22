@@ -5,6 +5,9 @@
 // lib/app code so module-level bridge()/process reads see Tauri values.
 // See TAURI_MIGRATION_PLAN.md §6.
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { isCallbackUrl } from '../../lib/callbackUrlUtils';
+import { emitIpc } from './stubs/electron';
 import * as React from 'react';
 import * as ReactDom from 'react-dom';
 import TauriBridge, { TauriBridgeData } from './tauri-bridge';
@@ -27,6 +30,32 @@ const flagValue = (argv: string[], flag: string): string | null => {
 // Appearance settings use to list fonts; an empty list keeps that screen working.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- non-standard API
 if (!(window as any).queryLocalFonts) (window as any).queryLocalFonts = async () => [];
+
+// AlarmServiceDriverNode uses the web Notification API when it thinks it runs in
+// Electron; route it to the native notification command as well.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- replacing a DOM global
+(window as any).Notification = class TauriNotification {
+	public static permission = 'granted';
+	public static requestPermission = async () => 'granted';
+	public onerror: ((error: unknown)=> void) | null = null;
+	public constructor(title: string, options: { body?: string; onerror?: (error: unknown)=> void } = {}) {
+		invoke('notify_show', { title, body: options.body ?? '' }).catch((error) => {
+			options.onerror?.(error);
+			this.onerror?.(error);
+		});
+	}
+	public close() {}
+};
+
+// joplin:// links: a second launch forwards its argv (single-instance plugin) and
+// macOS delivers URLs through the deep-link plugin. The running app receives
+// them as the same message the Electron main process used to send.
+const forwardCallbackUrls = (candidates: string[]) => {
+	const url = candidates.find(arg => isCallbackUrl(arg));
+	if (url) emitIpc('asynchronous-message', 'openCallbackUrl', { url });
+};
+void listen<string[]>('second-instance', e => forwardCallbackUrls(e.payload));
+void listen<string[]>('open-url', e => forwardCallbackUrls(e.payload));
 
 const detectPlatform = (): string => {
 	const ua = navigator.userAgent;
@@ -98,6 +127,12 @@ async function main() {
 		profileDir = profileFromArgs;
 	} else {
 		profileDir = `${paths.homeDir}/.config/joplin${env === 'dev' ? 'dev' : ''}-tauri-desktop${altInstanceId ? `-${altInstanceId}` : ''}`;
+		// BaseApplication re-derives the profile from argv (determineBaseAppDirs)
+		// and would fall back to ~/.config/joplin-desktop, i.e. the Electron
+		// profile. Make the Tauri default explicit so both agree. It goes before
+		// any positional argument (such as a joplin:// URL) because flag parsing
+		// stops at the first one.
+		argv.splice(1, 0, '--profile', profileDir);
 	}
 	fatalLogDir = profileDir;
 

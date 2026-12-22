@@ -42,3 +42,10 @@ and never touches the Electron profile. This lib migrates the database to its
 schema version on open, and an older Electron release then refuses that profile
 ("Unknown profile version"). To try a real profile, **back it up first** and pass
 it explicitly: `joplin-tauri-skeleton --profile ~/.config/joplin-desktop`.
+
+## Shell features (Phase 4)
+
+- **Tray:** with "Show tray icon" on, the window's close button hides to the tray; Quit (Ctrl+Q or the tray menu) exits. Needs `libayatana-appindicator3` on Linux.
+- **Notifications:** reminders use native desktop notifications (`tauri-plugin-notification`).
+- **`joplin://` links:** handled at launch, via a second launch (default profile only) and, on macOS, via the OS. The scheme is registered by the installer/bundle, never at runtime, so a dev build does not take over an installed Joplin.
+- **Single instance:** only for the default profile; `--profile` / `--env` launches are independent.

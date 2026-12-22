@@ -10,6 +10,12 @@ type Handler = (...args: any[]) => void;
 
 const handlers = new Map<string, Set<Handler>>();
 
+// Delivers a message as if the Electron main process had sent it with
+// `webContents.send(channel, ...args)`.
+export const emitIpc = (channel: string, ...args: any[]) => {
+	for (const handler of Array.from(handlers.get(channel) ?? [])) handler({}, ...args);
+};
+
 export const ipcRenderer = {
 	on(channel: string, handler: Handler) {
 		if (!handlers.has(channel)) handlers.set(channel, new Set());
