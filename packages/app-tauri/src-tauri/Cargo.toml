@@ -16,3 +16,4 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
 md-5 = "0.10"
 percent-encoding = "2"
+tauri-plugin-dialog = "2"

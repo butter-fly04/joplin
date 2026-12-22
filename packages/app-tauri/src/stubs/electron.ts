@@ -3,6 +3,7 @@
 // inert until the corresponding Phase 4/5 work replaces it with real
 // Tauri implementations. The Electron bundle does not use this file.
 
+import * as nativeDialogs from '../dialogs';
 import { onContextMenuEvent, offContextMenuEvent, setMenuBarVisibility } from './menu';
 
 type Handler = (...args: any[]) => void;
@@ -164,9 +165,10 @@ export const protocol = {
 };
 
 export const dialog = {
-	showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
-	showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-	showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
+	// Electron's signatures are (window?, options); the window is irrelevant here.
+	showOpenDialog: async (a?: any, b?: any) => nativeDialogs.showOpenDialog(b ?? a),
+	showSaveDialog: async (a?: any, b?: any) => nativeDialogs.showSaveDialog(b ?? a),
+	showMessageBox: async (a?: any, b?: any) => nativeDialogs.showMessageBox(b ?? a),
 	showErrorBox: (_title: string, content: string) => {
 		globalThis.alert?.(content);
 	},

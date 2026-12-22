@@ -3,6 +3,7 @@
 // Phase 2 implements boot + core paths; shell extras (dialogs, global
 // shortcuts, multi-window, clipper) are explicit no-op stubs here and
 // implemented in Phase 4 — see TAURI_MIGRATION_PLAN.md §8.
+import * as nativeDialogs from './dialogs';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Menu, MenuItem, makeWindowStub, nativeImage } from './stubs/electron';
@@ -140,38 +141,61 @@ export default class TauriBridge {
 		void invoke('open_external', { urlOrPath: parent }).catch(() => undefined);
 	}
 
-	public async showSaveDialog(_options?: any) {
-		// TODO(Phase 4): tauri-plugin-dialog.
-		console.warn('showSaveDialog is not implemented in the Tauri bridge yet (Phase 4)');
-		return null;
+	private lastSelectedPaths_: { file: string; directory: string } = { file: '', directory: '' };
+
+	public async showSaveDialog(options: any = {}) {
+		if (!('defaultPath' in options) && this.lastSelectedPaths_.file) options.defaultPath = this.lastSelectedPaths_.file;
+		const { filePath } = await nativeDialogs.showSaveDialog(options);
+		if (filePath) this.lastSelectedPaths_.file = filePath;
+		return filePath || undefined;
 	}
 
-	public async showOpenDialog(_options?: any) {
-		console.warn('showOpenDialog is not implemented in the Tauri bridge yet (Phase 4)');
-		return [];
+	public async showOpenDialog(options: any = {}) {
+		const kind = options.properties?.includes('openDirectory') ? 'directory' : 'file';
+		if (!('defaultPath' in options) && this.lastSelectedPaths_[kind]) options.defaultPath = this.lastSelectedPaths_[kind];
+		const { filePaths } = await nativeDialogs.showOpenDialog(options);
+		if (filePaths.length) {
+			const first = filePaths[0];
+			this.lastSelectedPaths_[kind] = first.slice(0, Math.max(first.lastIndexOf('/'), first.lastIndexOf('\\')));
+		}
+		return filePaths;
 	}
 
-	public showErrorMessageBox(message: string) {
-		// eslint-disable-next-line no-alert
-		globalThis.alert?.(message);
-		return 0;
+	// Joplin's message-box API is synchronous (Electron's showMessageBoxSync), and
+	// callers branch on the returned button index immediately. A native Tauri
+	// dialog is async, so these use the WebView's blocking alert/confirm, which
+	// cannot show custom button labels. A single button is alert(); with two,
+	// OK maps to index 0 and Cancel to 1; with more, each non-last button is
+	// offered in turn and the last one acts as cancel.
+	private showSyncMessageBox_(message: string, buttons: string[]): number {
+		/* eslint-disable no-alert */
+		if (buttons.length <= 1) {
+			globalThis.alert?.(message);
+			return 0;
+		}
+		if (buttons.length === 2) return (globalThis.confirm?.(message) ?? false) ? 0 : 1;
+		for (let i = 0; i < buttons.length - 1; i++) {
+			if (globalThis.confirm?.(`${message}\n\n${buttons[i]}?`)) return i;
+		}
+		return buttons.length - 1;
+		/* eslint-enable no-alert */
 	}
 
-	public showConfirmMessageBox(message: string) {
-		// eslint-disable-next-line no-alert
-		return globalThis.confirm?.(message) ?? false;
+	public showErrorMessageBox(message: string, options: any = null) {
+		return this.showSyncMessageBox_(message, options?.buttons ?? ['OK']);
 	}
 
-	public showMessageBox(message: string, _options: any = {}) {
-		// eslint-disable-next-line no-alert
-		globalThis.alert?.(message);
-		return 0;
+	public showConfirmMessageBox(message: string, options: any = null) {
+		return this.showSyncMessageBox_(message, options?.buttons ?? ['OK', 'Cancel']) === 0;
 	}
 
-	public showInfoMessageBox(message: string) {
-		// eslint-disable-next-line no-alert
-		globalThis.alert?.(message);
-		return 0;
+	public showMessageBox(message: string, options: any = {}) {
+		const defaults = options.type === 'error' || options.type === 'info' ? ['OK'] : ['OK', 'Cancel'];
+		return this.showSyncMessageBox_(message, options.buttons ?? defaults);
+	}
+
+	public showInfoMessageBox(message: string, options: any = {}) {
+		return this.showSyncMessageBox_(message, options.buttons ?? ['OK']) === 0;
 	}
 
 	public async openExternal(url: string) {
@@ -203,10 +227,20 @@ export default class TauriBridge {
 			await invoke('open_external', { urlOrPath: fullPath });
 			return '';
 		}
-		// eslint-disable-next-line no-alert
-		if (globalThis.confirm?.(`Unknown file type\n\n"${ext}" could be dangerous. Open anyway?`)) {
-			await invoke('open_external', { urlOrPath: fullPath });
+		// Same three choices as the Electron build (cancel / learn more / open).
+		const { response } = await nativeDialogs.showMessageBox({
+			title: 'Unknown file type',
+			message: `Joplin doesn't recognise the ${ext} extension. Opening this file could be dangerous. What would you like to do?`,
+			type: 'warning',
+			buttons: ['Cancel', 'Learn more', 'Open it'],
+		});
+		if (response === 1) {
+			await invoke('open_external', { urlOrPath: 'https://joplinapp.org/help/apps/attachments#unknown-filetype-warning' });
+			return 'Learn more shown';
 		}
+		if (response !== 2) return 'Cancelled by user';
+		await invoke('open_external', { urlOrPath: fullPath });
+		return '';
 	}
 
 	public screen() {

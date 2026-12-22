@@ -163,6 +163,7 @@ fn app_restart() -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(db::DbState(Mutex::new(None)))
         .manage(content_protocol::ContentAccess::default())
         // Headless CI has no visible WebView console; log page loads to

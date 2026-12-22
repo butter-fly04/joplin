@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Phase 1 skeleton: core webview only. Custom note commands need no plugin permissions; filesystem access is mediated exclusively by the Rust commands in src/main.rs, scoped to the app-data notes directory.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "dialog:allow-message", "dialog:allow-ask", "dialog:allow-confirm"]
 }
