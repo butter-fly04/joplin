@@ -48,6 +48,64 @@ for (const dir of readdirSync(packagesDir)) {
 	if (name && name.startsWith('@joplin/')) workspaceAliases[name] = join(packagesDir, dir);
 }
 
+// Memory: lib/locales/index.js requires every language (~5.6 MB of JSON that
+// becomes live JS objects at startup) and welcomeAssets.js embeds ~0.6 MB of
+// base64. Joplin only ever needs one locale, and the welcome notes only on first
+// run, so both are served as static files and loaded synchronously on first use.
+const lazyJsonLoader = `
+function __lazyJson(path) {
+	var xhr = new XMLHttpRequest();
+	xhr.open('GET', path, false);
+	xhr.send();
+	if (xhr.status !== 0 && xhr.status !== 200) throw new Error('Cannot load ' + path + ': HTTP ' + xhr.status);
+	return JSON.parse(xhr.responseText);
+}
+`;
+
+const lazyAssetsPlugin = {
+	name: 'joplin-tauri-lazy-assets',
+	setup(build) {
+		build.onLoad({ filter: /packages[\\/]lib[\\/]locales[\\/]index\.js$/ }, (args) => {
+			let code = readFileSync(args.path, 'utf8');
+			code = code.replace(/locales\['(\w+)'\] = require\('\.\/(\w+)\.json'\);/g, (line, name, file) => {
+				if (name === 'en_GB') return line; // default/fallback language stays eager
+				return `__defineLazyLocale('${name}', './locales/${file}.json');`;
+			});
+			code = `${lazyJsonLoader}
+function __defineLazyLocale(name, path) {
+	Object.defineProperty(locales, name, {
+		enumerable: true,
+		configurable: true,
+		get: function() {
+			var value = __lazyJson(path);
+			Object.defineProperty(locales, name, { value: value, enumerable: true, configurable: true, writable: true });
+			return value;
+		},
+		set: function(value) {
+			Object.defineProperty(locales, name, { value: value, enumerable: true, configurable: true, writable: true });
+		},
+	});
+}
+${code}`;
+			return { contents: code, loader: 'js', resolveDir: dirname(args.path) };
+		});
+
+		build.onLoad({ filter: /packages[\\/]lib[\\/]welcomeAssets\.js$/ }, () => ({
+			loader: 'js',
+			contents: `${lazyJsonLoader}
+var __assets = null;
+function __load() { if (!__assets) __assets = __lazyJson('./welcomeAssets.json'); return __assets; }
+module.exports = new Proxy({}, {
+	get: function(_t, key) { return __load()[key]; },
+	has: function(_t, key) { return key in __load(); },
+	ownKeys: function() { return Reflect.ownKeys(__load()); },
+	getOwnPropertyDescriptor: function(_t, key) { var v = __load(); return key in v ? { enumerable: true, configurable: true, value: v[key] } : undefined; },
+});
+`,
+		}));
+	},
+};
+
 const aliasPlugin = {
 	name: 'joplin-tauri-phase2-aliases',
 	setup(build) {
@@ -113,15 +171,33 @@ const aliasPlugin = {
 	},
 };
 
-await esbuild.build({
+// Static data for the lazy loaders above.
+mkdirSync(join(distDir, 'locales'), { recursive: true });
+for (const file of readdirSync(join(repoRoot, 'packages/lib/locales'))) {
+	if (file.endsWith('.json')) copyFileSync(join(repoRoot, 'packages/lib/locales', file), join(distDir, 'locales', file));
+}
+{
+	const { createRequire } = await import('node:module');
+	const welcomeAssets = createRequire(import.meta.url)(join(repoRoot, 'packages/lib/welcomeAssets.js'));
+	writeFileSync(join(distDir, 'welcomeAssets.json'), JSON.stringify(welcomeAssets));
+}
+
+// Production builds are minified (the unminified bundle is ~33 MB of source the
+// WebView has to hold and parse). `JOPLIN_TAURI_DEV=1` keeps it readable;
+// `JOPLIN_TAURI_ANALYZE=1` writes dist/meta.json for `scripts/bundle-report.mjs`.
+const devBuild = process.env.JOPLIN_TAURI_DEV === '1';
+const result = await esbuild.build({
 	entryPoints: [join(rootDir, 'src/renderer.ts')],
 	outfile: join(distDir, 'renderer.bundle.js'),
 	bundle: true,
 	platform: 'browser',
 	target: 'es2022',
 	format: 'iife',
-	sourcemap: true,
-	minify: false,
+	sourcemap: devBuild,
+	minify: !devBuild,
+	// Joplin relies on class/function names in places (logging, command ids).
+	keepNames: true,
+	metafile: process.env.JOPLIN_TAURI_ANALYZE === '1',
 	logLevel: 'info',
 	define: {
 		__dirname: '"."',
@@ -136,7 +212,7 @@ await esbuild.build({
 	// has not been set: appId").
 	resolveExtensions: ['.js', '.tsx', '.ts', '.jsx', '.mjs', '.cjs', '.css', '.json'],
 	alias: workspaceAliases,
-	plugins: [aliasPlugin],
+	plugins: [lazyAssetsPlugin, aliasPlugin],
 });
 
 // index.html: reuse the Electron template, swap the bundle script.
@@ -263,3 +339,8 @@ if (workerFrom) {
 }
 
 console.log('renderer bundle built ->', distDir);
+
+if (result.metafile) {
+	const { writeFileSync } = await import('node:fs');
+	writeFileSync(join(distDir, 'meta.json'), JSON.stringify(result.metafile));
+}

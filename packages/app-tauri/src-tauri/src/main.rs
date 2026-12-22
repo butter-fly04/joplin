@@ -7,6 +7,7 @@
 mod content_protocol;
 mod db;
 mod fs_ops;
+mod perf;
 mod shell;
 
 use serde::{Deserialize, Serialize};
@@ -163,6 +164,8 @@ fn app_restart() -> Result<(), String> {
 }
 
 fn main() {
+    // Before anything spawns WebKit helper processes.
+    perf::apply_from_profile(&std::env::args().collect::<Vec<_>>());
     let mut builder = tauri::Builder::default();
     // Must be the first plugin. A second launch focuses the running window and
     // forwards its argv (deep links, Phase 4 item 7) to the renderer.

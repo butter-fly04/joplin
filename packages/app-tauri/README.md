@@ -49,3 +49,15 @@ it explicitly: `joplin-tauri-skeleton --profile ~/.config/joplin-desktop`.
 - **Notifications:** reminders use native desktop notifications (`tauri-plugin-notification`).
 - **`joplin://` links:** handled at launch, via a second launch (default profile only) and, on macOS, via the OS. The scheme is registered by the installer/bundle, never at runtime, so a dev build does not take over an installed Joplin.
 - **Single instance:** only for the default profile; `--profile` / `--env` launches are independent.
+
+## Memory & performance (Phase 8)
+
+Settings > "Memory & performance" (stored in the profile's `settings.json`, applied at the next start; read by `src-tauri/src/perf.rs` before WebKit launches):
+
+- `perf.hardwareAcceleration` (`auto`/`on`/`off`): on Linux `auto` disables WebKit GPU compositing (about -200 MB).
+- `perf.jsJit` (`full`/`balanced`/`off`): limits JavaScriptCore's optimising JIT tiers (-20 / -45 MB).
+- `perf.mallocTuning` (bool): glibc allocator tuning on Linux (about -30 MB).
+
+The renderer bundle is minified (33 -> 12 MB) and non-English locales and welcome-note assets load lazily.
+`JOPLIN_TAURI_ANALYZE=1 npm run build:renderer && node scripts/bundle-report.mjs` prints bundle sizes by package;
+`JOPLIN_TAURI_DEV=1` gives an unminified build with source maps.

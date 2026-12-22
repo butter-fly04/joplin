@@ -251,6 +251,8 @@ async function main() {
 	initLib(logger);
 	bootLog('initLib ok');
 
+	await (await import('./perf-settings')).default();
+
 	const app = (await import('../../app-desktop/app')).default;
 	bootLog('app module imported, calling start()');
 	const startResult = await app().start(bridge.processArgv());
