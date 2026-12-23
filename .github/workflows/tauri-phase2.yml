@@ -1,33 +1,18 @@
-name: Tauri Phase 2 (data layer)
+name: Joplin Tauri CI
 
-# Fast iteration workflow (2026-12-20): Ubuntu-only by default.
-# Windows/macOS release builds run only on manual dispatch with
-# full_matrix=true. Speed measures vs. the original matrix version:
-#  - one Yarn install per job (Ubuntu only; Win/mac by dispatch)
-#  - .yarn/cache + Rust target caches across runs
-#  - build job type-builds only the packages the bundle imports
-#    (full `yarn tsc` remains in the check job)
+# Phase-neutral workflow: every phase branch builds on push, with its own
+# concurrency group so switching between phases does not cancel other
+# branches' builds. Runs and artifacts carry the branch and commit SHA.
+
+run-name: Joplin Tauri - ${{ github.head_ref || github.ref_name }} @ ${{ github.sha }}
 
 on:
   push:
+    # Any phase branch (phase-2-data-layer, phase-4-menus, phase-8-memory, ...)
+    # builds automatically. `**` also matches any slash in a branch name.
     branches:
-      - phase-2-data-layer
-    paths:
-      - 'packages/app-tauri/**'
-      - 'packages/lib/database-driver-tauri.ts'
-      - 'packages/lib/database-driver-tauri.test.ts'
-      - 'packages/lib/fs-driver-tauri.ts'
-      - 'packages/lib/fs-driver-tauri.test.ts'
-      - 'packages/lib/shim-init-tauri.ts'
-      - 'packages/lib/shim.ts'
-      - 'packages/lib/BaseApplication.ts'
-      - 'packages/app-desktop/services/bridge.ts'
-      - 'yarn.lock'
-      - '.github/workflows/tauri-phase2.yml'
+      - 'phase-**'
   pull_request:
-    paths:
-      - 'packages/app-tauri/**'
-      - '.github/workflows/tauri-phase2.yml'
   workflow_dispatch:
     inputs:
       full_matrix:
@@ -35,10 +20,9 @@ on:
         type: boolean
         default: false
 
-# One active run per branch: push + pull_request events no longer run
-# the expensive build twice.
+# One active run per branch; pushing another phase does not cancel it.
 concurrency:
-  group: tauri-phase2-${{ github.head_ref || github.ref_name }}
+  group: joplin-tauri-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -89,6 +73,31 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Compute build id
+        id: buildid
+        shell: bash
+        run: |
+          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          branch="$(printf '%s' "$branch" | tr -c 'A-Za-z0-9._-' '-')"
+          short_sha="${GITHUB_SHA:0:7}"
+          echo "BUILD_BRANCH=${branch}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${short_sha}" >> "$GITHUB_ENV"
+          echo "suffix=${branch}-${short_sha}" >> "$GITHUB_OUTPUT"
+      - name: Write build info
+        shell: bash
+        run: |
+          cat > packages/app-tauri/build-info.txt <<EOF
+          branch=${BUILD_BRANCH}
+          commit=${GITHUB_SHA}
+          commit_short=${SHORT_SHA}
+          ref=${GITHUB_REF}
+          event=${GITHUB_EVENT_NAME}
+          run_id=${GITHUB_RUN_ID}
+          run_number=${GITHUB_RUN_NUMBER}
+          workflow=${GITHUB_WORKFLOW}
+          os=ubuntu
+          built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          EOF
       - name: Install Linux system dependencies
         run: |
           sudo apt-get update
@@ -126,7 +135,7 @@ jobs:
           status=$?
           mv ../../root-package.json.bak ../../package.json
           exit $status
-      - name: Build full renderer bundle (Phase 2)
+      - name: Build full renderer bundle
         run: npm run --prefix packages/app-tauri build:renderer
       - name: Build Tauri app (release)
         run: cargo build --release --manifest-path packages/app-tauri/src-tauri/Cargo.toml
@@ -166,6 +175,8 @@ jobs:
             echo "STATUS: process exited early with code $?"
           fi
           kill "$XVFB_PID" 2>/dev/null || true
+          echo "=== build info ==="
+          cat packages/app-tauri/build-info.txt || true
           echo "=== stdout/stderr ==="
           cat "$OUT" || true
           echo "=== xvfb out ==="
@@ -189,12 +200,24 @@ jobs:
             exit 1
           fi
           echo "Smoke test passed: renderer reached app startup and wrote log.txt"
+      - name: Stage artifact
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p packages/app-tauri/artifact
+          rm -f packages/app-tauri/artifact/*
+          if [ -f packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton ]; then
+            cp packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton packages/app-tauri/artifact/joplin-tauri
+          fi
+          if [ -f packages/app-tauri/build-info.txt ]; then
+            cp packages/app-tauri/build-info.txt packages/app-tauri/artifact/build-info.txt
+          fi
       - name: Upload binary artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: joplin-tauri-phase2-ubuntu
-          path: packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton
+          name: joplin-tauri-${{ steps.buildid.outputs.suffix }}-ubuntu
+          path: packages/app-tauri/artifact/
           if-no-files-found: warn
 
   build-other-os:
@@ -208,6 +231,31 @@ jobs:
         os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
+      - name: Compute build id
+        id: buildid
+        shell: bash
+        run: |
+          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          branch="$(printf '%s' "$branch" | tr -c 'A-Za-z0-9._-' '-')"
+          short_sha="${GITHUB_SHA:0:7}"
+          echo "BUILD_BRANCH=${branch}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${short_sha}" >> "$GITHUB_ENV"
+          echo "suffix=${branch}-${short_sha}" >> "$GITHUB_OUTPUT"
+      - name: Write build info
+        shell: bash
+        run: |
+          cat > packages/app-tauri/build-info.txt <<EOF
+          branch=${BUILD_BRANCH}
+          commit=${GITHUB_SHA}
+          commit_short=${SHORT_SHA}
+          ref=${GITHUB_REF}
+          event=${GITHUB_EVENT_NAME}
+          run_id=${GITHUB_RUN_ID}
+          run_number=${GITHUB_RUN_NUMBER}
+          workflow=${GITHUB_WORKFLOW}
+          os=${{ matrix.os }}
+          built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          EOF
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -239,15 +287,30 @@ jobs:
           status=$?
           mv ../../root-package.json.bak ../../package.json
           exit $status
-      - name: Build full renderer bundle (Phase 2)
+      - name: Build full renderer bundle
         run: npm run --prefix packages/app-tauri build:renderer
       - name: Build Tauri app (release)
         run: cargo build --release --manifest-path packages/app-tauri/src-tauri/Cargo.toml
+      - name: Stage artifact
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p packages/app-tauri/artifact
+          rm -f packages/app-tauri/artifact/*
+          src=packages/app-tauri/src-tauri/target/release
+          if [ -f "$src/joplin-tauri-skeleton" ]; then
+            cp "$src/joplin-tauri-skeleton" packages/app-tauri/artifact/joplin-tauri
+          fi
+          if [ -f "$src/joplin-tauri-skeleton.exe" ]; then
+            cp "$src/joplin-tauri-skeleton.exe" packages/app-tauri/artifact/joplin-tauri.exe
+          fi
+          if [ -f packages/app-tauri/build-info.txt ]; then
+            cp packages/app-tauri/build-info.txt packages/app-tauri/artifact/build-info.txt
+          fi
       - name: Upload binary artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: joplin-tauri-phase2-${{ matrix.os }}
-          path: |
-            packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton
-            packages/app-tauri/src-tauri/target/release/joplin-tauri-skeleton.exe
+          name: joplin-tauri-${{ steps.buildid.outputs.suffix }}-${{ matrix.os }}
+          path: packages/app-tauri/artifact/
           if-no-files-found: warn
