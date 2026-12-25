@@ -1,4 +1,5 @@
 import { Buffer } from 'buffer';
+import { relative } from 'path';
 import shim from './shim';
 import GeolocationNode from './geolocation-node';
 import FsDriverTauri from './fs-driver-tauri';
@@ -56,6 +57,15 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 
 	shim.isAppleSilicon = () => false;
 	shim.platformArch = () => '';
+
+	// Mirrors shim-init-node's path.relative(process.cwd(), path). The Tauri
+	// renderer resolves "path" to stubs/path.ts and exposes process.cwd() as the
+	// profile directory (see renderer.ts). The Markdown editor calls this while
+	// pasting (Note.replaceResourceExternalToInternalLinks); without it the
+	// default shim throws "Not implemented" and Ctrl+V does nothing there.
+	shim.pathRelativeToCwd = (path: string): string => {
+		return relative((globalThis as any).process?.cwd?.() ?? '/', path);
+	};
 
 	shim.detectAndSetLocale = function(Setting: any) {
 		let locale = shim.electronBridge_?.getLocale?.() || globalThis.navigator?.language || defaultLocale();
