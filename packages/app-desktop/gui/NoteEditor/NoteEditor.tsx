@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { useState, useEffect, useCallback, useRef, useMemo, useContext } from 'react';
 import { NoteEntity } from '@joplin/lib/services/database/types';
-import TinyMCE from './NoteBody/TinyMCE/TinyMCE';
 import { connect } from 'react-redux';
 import MultiNoteActions from '../MultiNoteActions';
 import { htmlToMarkdown } from './utils';
@@ -53,9 +52,6 @@ import BaseItem from '@joplin/lib/models/BaseItem';
 import { ErrorCode } from '@joplin/lib/errors';
 import ItemChange from '@joplin/lib/models/ItemChange';
 import PlainEditor from './NoteBody/PlainEditor/PlainEditor';
-import CodeMirror6 from './NoteBody/CodeMirror/v6/CodeMirror';
-import CodeMirror5 from './NoteBody/CodeMirror/v5/CodeMirror';
-import WhiteboardEditor from './NoteBody/WhiteboardEditor/WhiteboardEditor';
 import { hasWhiteboardFence } from '@joplin/lib/services/whiteboard/parse';
 import { openItemById } from './utils/contextMenu';
 import { MarkupLanguage } from '@joplin/renderer';
@@ -85,6 +81,14 @@ const commands = [
 ];
 
 const toolbarButtonUtils = new ToolbarButtonUtils(CommandService.instance());
+
+// Load only the editor that is actually displayed. The Tauri renderer splits
+// these into separate chunks; on desktop they still resolve asynchronously,
+// with the same component types and forwarded refs as the static imports.
+const TinyMCE = React.lazy(() => import('./NoteBody/TinyMCE/TinyMCE'));
+const CodeMirror6 = React.lazy(() => import('./NoteBody/CodeMirror/v6/CodeMirror'));
+const CodeMirror5 = React.lazy(() => import('./NoteBody/CodeMirror/v5/CodeMirror'));
+const WhiteboardEditor = React.lazy(() => import('./NoteBody/WhiteboardEditor/WhiteboardEditor'));
 
 const onDragOver: React.DragEventHandler = event => event.preventDefault();
 let editorIdCounter = 0;
@@ -1036,7 +1040,7 @@ function NoteEditorContent(props: NoteEditorProps) {
 				/>
 				{renderSearchInfo()}
 				<div style={{ display: 'flex', flex: 1, paddingLeft: theme.editorPaddingLeft, maxHeight: '100%', minHeight: '0' }}>
-					{editor}
+					{editor ? <React.Suspense fallback={<div style={styles.tinyMCE} />}>{editor}</React.Suspense> : null}
 					{renderPluginEditor()}
 				</div>
 				<div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center' }}>

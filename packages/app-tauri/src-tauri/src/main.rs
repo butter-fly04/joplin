@@ -10,9 +10,12 @@ mod fs_ops;
 mod shell;
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
+
+const JSC_JIT_SETTING_KEY: &str = "app.jscJitEnabled";
+const JSC_JIT_ENV_VAR: &str = "JSC_useJIT";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,6 +154,83 @@ fn open_external(url_or_path: String) -> Result<(), String> {
     Ok(())
 }
 
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    let prefix = format!("{flag}=");
+    for (index, arg) in args.iter().enumerate() {
+        if arg == flag {
+            return args
+                .get(index + 1)
+                .filter(|value| !value.is_empty())
+                .cloned();
+        }
+        if let Some(value) = arg.strip_prefix(&prefix) {
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Mirrors the profile directory calculation in src/renderer.ts so the Rust
+/// side can read settings before the WebView (and its JS engine) is created.
+fn profile_dir_from_args(args: &[String], home_dir: &Path) -> PathBuf {
+    if let Some(profile) = flag_value(args, "--profile") {
+        return PathBuf::from(profile);
+    }
+
+    let env = flag_value(args, "--env").unwrap_or_else(|| "prod".to_string());
+    let alt_instance_id = flag_value(args, "--alt-instance-id").unwrap_or_default();
+    let env_suffix = if env == "dev" { "dev" } else { "" };
+    let instance_suffix = if alt_instance_id.is_empty() {
+        String::new()
+    } else {
+        format!("-{alt_instance_id}")
+    };
+    home_dir.join(".config").join(format!(
+        "joplin{env_suffix}-tauri-desktop{instance_suffix}"
+    ))
+}
+
+fn default_profile_dir(args: &[String]) -> PathBuf {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
+    profile_dir_from_args(args, Path::new(&home))
+}
+
+fn jsc_jit_enabled_from_settings_json(contents: &str) -> bool {
+    let Ok(settings) = serde_json::from_str::<serde_json::Value>(contents) else {
+        return false;
+    };
+    settings
+        .get(JSC_JIT_SETTING_KEY)
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
+/// JIT is opt-in: a missing settings file/value keeps it disabled to preserve
+/// the low-memory default.
+fn jsc_jit_enabled(profile_dir: &Path) -> bool {
+    let settings_path = profile_dir.join("settings.json");
+    match std::fs::read_to_string(settings_path) {
+        Ok(contents) => jsc_jit_enabled_from_settings_json(&contents),
+        Err(_) => false,
+    }
+}
+
+fn configure_javascript_core(jit_enabled: bool) {
+    // This must run before Tauri/WebKit creates the web process: JavaScriptCore
+    // reads JSC_useJIT when that process starts.
+    if jit_enabled {
+        // Let JavaScriptCore use its default (JIT enabled), even if the parent
+        // process was started with a low-memory override.
+        std::env::remove_var(JSC_JIT_ENV_VAR);
+    } else {
+        std::env::set_var(JSC_JIT_ENV_VAR, "0");
+    }
+}
+
 #[tauri::command]
 fn app_restart() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -163,10 +243,19 @@ fn app_restart() -> Result<(), String> {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let profile_dir = default_profile_dir(&args);
+    let jit_enabled = jsc_jit_enabled(&profile_dir);
+    configure_javascript_core(jit_enabled);
+    eprintln!(
+        "[tauri] profile={} javascript-core-jit={}",
+        profile_dir.display(),
+        if jit_enabled { "enabled" } else { "disabled" }
+    );
+
     let mut builder = tauri::Builder::default();
     // Must be the first plugin. A second launch focuses the running window and
     // forwards its argv (deep links, Phase 4 item 7) to the renderer.
-    let args: Vec<String> = std::env::args().collect();
     if shell::wants_single_instance(&args) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             shell::show_main_window(app);
@@ -268,4 +357,61 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn profile_dir_uses_explicit_profile_flag() {
+        let home = Path::new("/home/user");
+        assert_eq!(
+            profile_dir_from_args(&args(&["joplin-tauri", "--profile", "/tmp/p"]), home),
+            PathBuf::from("/tmp/p")
+        );
+        assert_eq!(
+            profile_dir_from_args(&args(&["joplin-tauri", "--profile=/tmp/q"]), home),
+            PathBuf::from("/tmp/q")
+        );
+    }
+
+    #[test]
+    fn profile_dir_matches_renderer_default_paths() {
+        let home = Path::new("/home/user");
+        assert_eq!(
+            profile_dir_from_args(&args(&["joplin-tauri"]), home),
+            PathBuf::from("/home/user/.config/joplin-tauri-desktop")
+        );
+        assert_eq!(
+            profile_dir_from_args(
+                &args(&["joplin-tauri", "--env", "dev", "--alt-instance-id", "test"]),
+                home
+            ),
+            PathBuf::from("/home/user/.config/joplindev-tauri-desktop-test")
+        );
+        assert_eq!(
+            profile_dir_from_args(&args(&["joplin-tauri", "--env=dev"]), home),
+            PathBuf::from("/home/user/.config/joplindev-tauri-desktop")
+        );
+    }
+
+    #[test]
+    fn jsc_jit_setting_is_opt_in_and_parsed_from_settings_json() {
+        assert!(!jsc_jit_enabled_from_settings_json(""));
+        assert!(!jsc_jit_enabled_from_settings_json("{}"));
+        assert!(!jsc_jit_enabled_from_settings_json(
+            r#"{"app.jscJitEnabled": false}"#
+        ));
+        assert!(!jsc_jit_enabled_from_settings_json(
+            r#"{"app.jscJitEnabled": "true"}"#
+        ));
+        assert!(jsc_jit_enabled_from_settings_json(
+            r#"{"app.jscJitEnabled": true}"#
+        ));
+    }
 }

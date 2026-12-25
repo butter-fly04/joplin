@@ -113,6 +113,13 @@ async function main() {
 	const paths = await invoke<AppPaths>('app_paths');
 	bootLog(`app_paths ok: home=${paths.homeDir} argv=${JSON.stringify(paths.argv)}`);
 	const argv = paths.argv;
+	// BaseApplication's flag parser only accepts `--flag value`; expand the
+	// `--flag=value` forms for the boot flags so the Rust settings lookup and
+	// renderer resolve the same profile directory.
+	for (let i = 0; i < argv.length; i++) {
+		const match = /^(--(?:profile|env|alt-instance-id))=(.*)$/.exec(argv[i]);
+		if (match && match[2]) argv.splice(i, 1, match[1], match[2]);
+	}
 	const env = flagValue(argv, '--env') ?? 'prod';
 	const altInstanceId = flagValue(argv, '--alt-instance-id') ?? '';
 	const profileFromArgs = flagValue(argv, '--profile');
@@ -135,6 +142,10 @@ async function main() {
 		// stops at the first one.
 		argv.splice(1, 0, '--profile', profileDir);
 	}
+	// app-desktop's start() inserts the missing script argument only outside
+	// dev mode; Tauri always starts without that argument, so add the slot
+	// here when app.start() will not, keeping the flags parseable.
+	if (env === 'dev') argv.splice(1, 0, '.');
 	fatalLogDir = profileDir;
 
 	const data: TauriBridgeData = {

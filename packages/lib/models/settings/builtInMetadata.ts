@@ -143,6 +143,26 @@ const builtInMetadata = (Setting: typeof SettingType) => {
 			isGlobal: true,
 		},
 
+		// Tauri only: WebKit's JavaScriptCore reads this before the web process
+		// starts, so changing it requires a restart. The Rust main process reads
+		// the same key from settings.json before initialising Tauri.
+		'app.jscJitEnabled': {
+			value: false,
+			type: SettingItemType.Bool,
+			public: true,
+			section: 'application',
+			appTypes: [AppType.Desktop],
+			storage: SettingStorage.File,
+			isGlobal: true,
+			needRestart: true,
+			label: () => _('Enable JavaScriptCore JIT'),
+			description: () => _('Disabling JavaScriptCore JIT reduces memory usage, while enabling it can make JavaScript-heavy operations faster. Applies to the Tauri desktop app on WebKit platforms and requires a restart.'),
+			show: () => {
+				const tauriBridge = (globalThis as unknown as { __joplinTauriBridge?: unknown }).__joplinTauriBridge;
+				return platform !== 'win32' && !shim.isElectron() && !!tauriBridge;
+			},
+		},
+
 		'sync.openSyncWizard': {
 			value: null as boolean,
 			type: SettingItemType.Button,

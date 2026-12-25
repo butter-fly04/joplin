@@ -7,7 +7,7 @@
 // @joplin/lib etc. exist as compiled JS, plus
 // `npm install --prefix packages/app-tauri` for esbuild/@tauri-apps/api.
 import * as esbuild from 'esbuild';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -113,13 +113,26 @@ const aliasPlugin = {
 	},
 };
 
+// Clear outputs from previous builds so stale chunks are not embedded in the
+// Tauri binary alongside the current ones.
+rmSync(join(distDir, 'renderer.bundle.js'), { force: true });
+rmSync(join(distDir, 'renderer.bundle.js.map'), { force: true });
+rmSync(join(distDir, 'chunks'), { recursive: true, force: true });
+
 await esbuild.build({
 	entryPoints: [join(rootDir, 'src/renderer.ts')],
-	outfile: join(distDir, 'renderer.bundle.js'),
+	// Use ESM output with splitting so the lazy editor imports in
+	// NoteEditor.tsx become separate chunks that WebKit only loads/parses when
+	// that editor is actually selected. This keeps inactive editors (TinyMCE,
+	// CodeMirror 5/6, whiteboard/React Flow) out of the initial renderer heap.
+	outdir: distDir,
+	entryNames: 'renderer.bundle',
+	chunkNames: 'chunks/[name]-[hash]',
+	splitting: true,
 	bundle: true,
 	platform: 'browser',
 	target: 'es2022',
-	format: 'iife',
+	format: 'esm',
 	sourcemap: true,
 	// Match app-desktop's production renderer bundle: the unminified bundle
 	// was ~32 MB, and WebKit keeps the parsed script plus its function/bytecode
@@ -145,9 +158,13 @@ await esbuild.build({
 	plugins: [aliasPlugin],
 });
 
-// index.html: reuse the Electron template, swap the bundle script.
+// index.html: reuse the Electron template, swap the bundle script. The
+// split renderer is an ES module; boot-diagnostics.js stays a classic script.
 let indexHtml = readFileSync(join(appDesktopDir, 'index.html'), 'utf8');
-indexHtml = indexHtml.replace('./main-html.bundle.js', './renderer.bundle.js');
+indexHtml = indexHtml.replace(
+	'<script src="./main-html.bundle.js"></script>',
+	'<script type="module" src="./renderer.bundle.js"></script>',
+);
 
 // Plain-JS helper that index.html loads directly (window event overrides).
 const overridesFrom = join(appDesktopDir, 'utils/window/eventHandlerOverrides.js');
@@ -188,8 +205,8 @@ writeFileSync(join(distDir, 'boot-diagnostics.js'), `(function () {
 })();
 `);
 indexHtml = indexHtml.replace(
-	'<script src="./renderer.bundle.js"></script>',
-	'<script src="./boot-diagnostics.js"></script>\n\t\t<script src="./renderer.bundle.js"></script>',
+	'<script type="module" src="./renderer.bundle.js"></script>',
+	'<script src="./boot-diagnostics.js"></script>\n\t\t<script type="module" src="./renderer.bundle.js"></script>',
 );
 
 // Vendor scripts (smalltalk, tesseract): copy if a build produced them,
