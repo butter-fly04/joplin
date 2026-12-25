@@ -26,3 +26,8 @@ tauri-plugin-global-shortcut = "2"
 # read and disables execCommand('paste'), so clipboard reads/writes go through
 # this plugin's Rust commands (see src/native-clipboard.ts).
 tauri-plugin-clipboard-manager = "2"
+# HTTP for the renderer: WebView fetch() is subject to CORS, so sync
+# (WebDAV/Nextcloud) and other network requests go through the Rust client
+# (see src/native-fetch.ts). `unsafe-headers` keeps WebDAV headers such as
+# Content-Length; `dangerous-settings` supports the "ignore TLS errors" setting.
+tauri-plugin-http = { version = "2", features = ["dangerous-settings", "unsafe-headers"] }

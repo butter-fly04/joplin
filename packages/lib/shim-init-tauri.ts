@@ -26,10 +26,20 @@ export interface ShimInitTauriOptions {
 	ReactDom?: any;
 	appVersion?: () => string;
 	restartApp?: () => void;
+	// Rust-backed fetch that is not subject to the WebView's CORS policy
+	// (tauri-plugin-http, see app-tauri/src/native-fetch.ts). Falls back to the
+	// WebView fetch when omitted.
+	nativeFetch?: (url: string, options?: any) => Promise<any>;
 }
 
 export default function shimInitTauri(options: ShimInitTauriOptions) {
 	const invoke = options.invoke;
+	// Requests from the WebView are subject to CORS. Electron's shim ran fetch in
+	// the Node main process, so sync to servers without CORS headers (Nextcloud
+	// WebDAV and most others) worked there. The Tauri shell injects a native
+	// client (tauri-plugin-http) here; the fallback keeps the WebView fetch for
+	// contexts that don't provide one.
+	const nativeFetch = options.nativeFetch ?? ((url: string, init: any = null) => fetch(url, init ?? undefined));
 
 	shim.setSqliteVec(null);
 	shim.setOnnxRuntime(null);
@@ -145,17 +155,20 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 	shim.Geolocation = GeolocationNode;
 
 	shim.fetch = async (url: string, fetchOptions: any = null) => {
-		return fetch(url, fetchOptions ?? undefined);
+		return nativeFetch(url, fetchOptions);
 	};
 
 	shim.fetchBlob = async function(url: string, fetchOptions: any) {
 		if (!fetchOptions?.path) throw new Error('fetchBlob: target file path is missing');
 		const filePath = fetchOptions.path;
 		try {
-			const response = await fetch(url, {
+			const response = await nativeFetch(url, {
 				method: fetchOptions.method ?? 'GET',
 				headers: fetchOptions.headers,
 				signal: fetchOptions.signal,
+				ignoreTlsErrors: fetchOptions.ignoreTlsErrors,
+				timeout: fetchOptions.timeout,
+				maxRedirects: fetchOptions.maxRedirects,
 			});
 			const buffer = new Uint8Array(await response.arrayBuffer());
 			await fsDriver.writeFile(filePath, Buffer.from(buffer).toString('base64'), 'base64');
@@ -226,13 +239,13 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 	shim.uploadBlob = async function(url: string, uploadOptions: any) {
 		if (!uploadOptions?.path) throw new Error('uploadBlob: source file path is missing');
 		const data = await fsDriver.readFile(uploadOptions.path, 'Buffer');
-		const formData = new FormData();
-		const blob = new Blob([data as any]);
-		formData.append(uploadOptions.fieldName ?? 'file', blob, uploadOptions.path.split('/').pop());
-		for (const [key, value] of Object.entries(uploadOptions.fields ?? {})) {
-			formData.append(key, String(value));
-		}
-		return fetch(url, { method: uploadOptions.method ?? 'POST', headers: uploadOptions.headers, body: formData });
+		// Mirror shim-init-node: send the raw file bytes with the caller's
+		// headers and method. Sending FormData/multipart (the previous
+		// implementation) broke WebDAV PUT uploads (content and Content-Type).
+		return nativeFetch(url, {
+			...uploadOptions,
+			body: data,
+		});
 	};
 
 	shim.openUrl = (url: string) => shim.electronBridge().openExternal(url);

@@ -9130,6 +9130,7 @@ __metadata:
     "@codemirror/view": "npm:6.43.14"
     "@tauri-apps/api": "npm:^2.0.0"
     "@tauri-apps/cli": "npm:^2.0.0"
+    "@tauri-apps/plugin-http": "npm:^2.0.0"
     esbuild: "npm:0.28.2"
   languageName: unknown
   linkType: soft
@@ -13735,7 +13736,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tauri-apps/api@npm:^2.0.0":
+"@tauri-apps/api@npm:^2.0.0, @tauri-apps/api@npm:^2.13.0":
   version: 2.13.0
   resolution: "@tauri-apps/api@npm:2.13.0"
   checksum: 10/de156f4f3041a992b1b49f8f981589a6eef9737c0d334daefe62be149a1222c2e5f2227c2873c34855cb103a3dfac6c491dc36a2290d281274840d74ffc960f8
@@ -13860,6 +13861,15 @@ __metadata:
   bin:
     tauri: tauri.js
   checksum: 10/dc9f5c5f005ccac15b350be6957ea9274fe70d78f7686feeebd6b0edb5726115101dde5869342f6ae2dd420c5e97f2354af5a9043982dd2d5132655b49ba5362
+  languageName: node
+  linkType: hard
+
+"@tauri-apps/plugin-http@npm:^2.0.0":
+  version: 2.10.0
+  resolution: "@tauri-apps/plugin-http@npm:2.10.0"
+  dependencies:
+    "@tauri-apps/api": "npm:^2.13.0"
+  checksum: 10/0e98ce9095702a58b976e4350294a5ef921ec788a596d54bbd8b5330d7164b0f14330a62f1c9f08a1592623910530323e8958058f418e5ad422e054373558c4a
   languageName: node
   linkType: hard
 

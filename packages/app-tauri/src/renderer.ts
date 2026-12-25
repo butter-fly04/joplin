@@ -11,6 +11,7 @@ import { emitIpc } from './stubs/electron';
 import * as React from 'react';
 import * as ReactDom from 'react-dom';
 import TauriBridge, { TauriBridgeData } from './tauri-bridge';
+import { nativeFetch } from './native-fetch';
 import packageInfo from '../../app-desktop/package.json';
 
 interface AppPaths {
@@ -195,6 +196,7 @@ async function main() {
 	shimInitTauri({
 		invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args),
 		electronBridge: bridge,
+		nativeFetch,
 		React,
 		ReactDom,
 		appVersion: () => packageInfo.version,
