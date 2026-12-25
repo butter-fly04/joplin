@@ -10,6 +10,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Menu, MenuItem, makeWindowStub, nativeImage } from './stubs/electron';
 import isSafeToOpen from '../../app-desktop/utils/isSafeToOpen';
+import { readClipboardText, writeClipboardHtml, writeClipboardText } from './native-clipboard';
 
 export interface TauriBridgeData {
 	homeDir: string;
@@ -333,28 +334,16 @@ export default class TauriBridge {
 
 	public clipboardApi = {
 		write: async (data: { text?: string; html?: string; image?: { array: Uint8Array; type: string } }) => {
-			if (data.html && globalThis.ClipboardItem) {
-				try {
-					await globalThis.navigator.clipboard.write([
-						new ClipboardItem({
-							'text/html': new Blob([data.html], { type: 'text/html' }),
-							'text/plain': new Blob([data.text ?? ''], { type: 'text/plain' }),
-						}),
-					]);
-					return;
-				} catch {
-					// Fall through to plain-text write.
-				}
+			// Native plugin: WebKitGTK denies navigator.clipboard reads, so writes
+			// must use the same system clipboard path that paste reads from.
+			if (data.html) {
+				await writeClipboardHtml(data.html, data.text ?? '');
+			} else if (data.text) {
+				await writeClipboardText(data.text);
 			}
-			if (data.text) await globalThis.navigator.clipboard.writeText(data.text);
 		},
 		read: async (options: { text?: boolean; html?: boolean; image?: boolean }) => {
-			let text = '';
-			try {
-				text = await globalThis.navigator.clipboard.readText();
-			} catch {
-				// Permission or format unavailable.
-			}
+			const text = options.text || options.html ? await readClipboardText() : '';
 			let image: { array: Uint8Array; type: string } | undefined;
 			if (options.image) {
 				try {

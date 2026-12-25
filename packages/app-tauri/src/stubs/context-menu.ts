@@ -8,6 +8,7 @@
 // result directly, so it must be `module.exports = fn` (an ESM `export default`
 // would make require() return `{ default: fn }`).
 import { Menu, MenuItem, onContextMenuEvent, ContextMenuParams } from './menu';
+import { copySelectionToClipboard, cutSelectionToClipboard, pasteToFocusedElement } from './edit-actions';
 
 interface Options {
 	clipboard?: { readText: ()=> string | Promise<string> };
@@ -16,34 +17,25 @@ interface Options {
 	menu?: (actions: any, props: any)=> any[];
 }
 
-const exec = (command: string) => () => {
-	try {
-		document.execCommand(command);
-	} catch (error) {
-		console.warn(`Context menu "${command}" failed`, error);
-	}
-};
-
 const electronContextMenuStub = (options: Options) => {
 	onContextMenuEvent((event, params) => {
 		if (options?.shouldShowMenu && !options.shouldShowMenu(event, params)) return;
 
 		const hasSelection = !!params.selectionText;
+		const run = (action: ()=> Promise<void>) => () => {
+			void action().catch((error) => console.warn('Context menu action failed', error));
+		};
 		const actions = {
-			cut: () => new MenuItem({ label: 'Cut', enabled: hasSelection, accelerator: 'CommandOrControl+X', click: exec('cut') }),
-			copy: () => new MenuItem({ label: 'Copy', enabled: hasSelection, accelerator: 'CommandOrControl+C', click: exec('copy') }),
+			cut: () => new MenuItem({ label: 'Cut', enabled: hasSelection, accelerator: 'CommandOrControl+X', click: run(cutSelectionToClipboard) }),
+			copy: () => new MenuItem({ label: 'Copy', enabled: hasSelection, accelerator: 'CommandOrControl+C', click: run(copySelectionToClipboard) }),
 			paste: () => new MenuItem({
 				label: 'Paste',
 				accelerator: 'CommandOrControl+V',
-				click: async () => {
-					try {
-						const text = await options.clipboard?.readText();
-						if (text) document.execCommand('insertText', false, text);
-						else document.execCommand('paste');
-					} catch (error) {
-						console.warn('Context menu paste failed', error);
-					}
-				},
+				// document.execCommand('paste') is disabled in WebKitGTK, so read
+				// the system clipboard through the Rust plugin and insert it into
+				// the focused field. options.clipboard remains accepted for the
+				// electron-context-menu API shape but is no longer used here.
+				click: run(pasteToFocusedElement),
 			}),
 			separator: () => new MenuItem({ type: 'separator' }),
 		};

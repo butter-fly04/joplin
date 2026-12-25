@@ -70,32 +70,62 @@ export default function shimInitTauri(options: ShimInitTauriOptions) {
 		return shim.electronBridge().showMessageBox(message, bridgeOptions ?? {});
 	};
 
-	shim.clipboard = {
-		read: async (clipOptions: any) => {
-			const formats: string[] = ['text/plain'];
-			let text = '';
+	// System clipboard through the Rust tauri-plugin-clipboard-manager. WebKitGTK
+	// denies navigator.clipboard reads and document.execCommand('paste'), so
+	// both reading and writing must go through the native plugin.
+	const readClipboardText = async (): Promise<string> => {
+		try {
+			return (await invoke('plugin:clipboard-manager|read_text')) ?? '';
+		} catch {
+			// Empty clipboard (no text) or plugin unavailable: try the WebView
+			// API, and treat any failure as an empty clipboard.
 			try {
-				text = await globalThis.navigator.clipboard.readText();
-			} catch {
-				// Clipboard permission/format unavailable.
-			}
-			return { formats, text, html: clipOptions?.html ? text : undefined, image: undefined as undefined };
-		},
-		write: async (data: any) => {
-			if (data.text) await globalThis.navigator.clipboard.writeText(data.text);
-		},
-		readText: async () => {
-			try {
-				return await globalThis.navigator.clipboard.readText();
+				return (await globalThis.navigator?.clipboard?.readText()) ?? '';
 			} catch {
 				return '';
 			}
+		}
+	};
+	const writeClipboardText = async (text: string) => {
+		try {
+			await invoke('plugin:clipboard-manager|write_text', { text, label: null });
+		} catch (error) {
+			if (globalThis.navigator?.clipboard?.writeText) {
+				await globalThis.navigator.clipboard.writeText(text);
+			} else {
+				throw error;
+			}
+		}
+	};
+	const writeClipboardHtml = async (html: string, altText: string) => {
+		try {
+			await invoke('plugin:clipboard-manager|write_html', { html, altText });
+		} catch (error) {
+			if (globalThis.navigator?.clipboard?.writeText) {
+				await globalThis.navigator.clipboard.writeText(altText ?? '');
+			} else {
+				throw error;
+			}
+		}
+	};
+
+	shim.clipboard = {
+		read: async (clipOptions: any) => {
+			const formats: string[] = ['text/plain'];
+			const text = await readClipboardText();
+			return { formats, text, html: clipOptions?.html ? text : undefined, image: undefined as undefined };
 		},
+		write: async (data: any) => {
+			if (data?.html) {
+				await writeClipboardHtml(data.html, data.text ?? '');
+			} else if (data?.text) {
+				await writeClipboardText(data.text);
+			}
+		},
+		readText: readClipboardText,
 		readHTML: async () => '',
 		availableFormats: async () => ['text/plain'],
-		writeText: async (text: string) => {
-			await globalThis.navigator.clipboard.writeText(text);
-		},
+		writeText: writeClipboardText,
 		writeImage: async () => {
 			throw new Error('writeImage is not implemented in the Tauri shim yet (Phase 4)');
 		},

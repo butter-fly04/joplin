@@ -22,3 +22,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
+# System clipboard for the renderer: WebKitGTK denies the Web Clipboard API
+# read and disables execCommand('paste'), so clipboard reads/writes go through
+# this plugin's Rust commands (see src/native-clipboard.ts).
+tauri-plugin-clipboard-manager = "2"

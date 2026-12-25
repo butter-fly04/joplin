@@ -12,6 +12,7 @@
 
 import Setting from '@joplin/lib/models/Setting';
 import { themeStyle } from '@joplin/lib/theme';
+import { copySelectionToClipboard, cutSelectionToClipboard, pasteToFocusedElement, selectAllInFocused } from './edit-actions';
 
 export interface ContextMenuParams {
 	x: number;
@@ -129,13 +130,19 @@ const execEdit = (command: string) => () => {
 	}
 };
 
+// Clipboard roles must not use document.execCommand('paste'): WebKitGTK
+// disables it, so read/write the system clipboard through the Rust plugin.
+const runEditAction = (action: ()=> Promise<void>) => () => {
+	void action().catch((error) => console.warn('Menu clipboard role failed', error));
+};
+
 const roleDefaults: Record<string, { label?: string; click?: ()=> void; accelerator?: string }> = {
 	undo: { label: 'Undo', click: execEdit('undo') },
 	redo: { label: 'Redo', click: execEdit('redo') },
-	cut: { label: 'Cut', click: execEdit('cut') },
-	copy: { label: 'Copy', click: execEdit('copy') },
-	paste: { label: 'Paste', click: execEdit('paste') },
-	selectall: { label: 'Select All', click: execEdit('selectAll') },
+	cut: { label: 'Cut', click: runEditAction(cutSelectionToClipboard) },
+	copy: { label: 'Copy', click: runEditAction(copySelectionToClipboard) },
+	paste: { label: 'Paste', click: runEditAction(pasteToFocusedElement) },
+	selectall: { label: 'Select All', click: () => selectAllInFocused() },
 	delete: { label: 'Delete', click: execEdit('delete') },
 	minimize: { label: 'Minimize', click: () => { void tauriWindowCall('minimize'); } },
 	close: { label: 'Close', click: () => { void tauriWindowCall('close'); } },
@@ -412,6 +419,12 @@ const renderPanel = (menu: Menu, x: number, y: number, depth: number, colors: Co
 		else if (item.accelerator) right.textContent = formatAccelerator(item.accelerator);
 		row.appendChild(right);
 
+		row.addEventListener('mousedown', (event) => {
+			// Electron menus are native and don't move focus away from the
+			// editor; prevent the DOM menu from blurring the focused input/editor
+			// before its click handler runs (needed by paste/copy/cut/undo roles).
+			event.preventDefault();
+		});
 		row.addEventListener('mouseenter', () => {
 			for (const sibling of Array.from(panel.children) as HTMLElement[]) {
 				if (sibling.classList.contains('joplin-tauri-menu-item')) {
@@ -682,7 +695,12 @@ const buildParams = (event: MouseEvent, doc: Document, offset: { x: number; y: n
 	const tag = target?.nodeName?.toUpperCase();
 	const isTextInput = tag === 'TEXTAREA' || (tag === 'INPUT' && !['button', 'checkbox', 'radio', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes((target as HTMLInputElement).type));
 	const isContentEditable = !!target?.isContentEditable;
-	const selection = doc.getSelection?.()?.toString() ?? '';
+	// Selection inside an <input>/<textarea> is not exposed by getSelection().
+	let selection = doc.getSelection?.()?.toString() ?? '';
+	if (isTextInput) {
+		const input = target as HTMLInputElement | HTMLTextAreaElement;
+		selection = input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0);
+	}
 	return {
 		x: event.clientX + offset.x,
 		y: event.clientY + offset.y,

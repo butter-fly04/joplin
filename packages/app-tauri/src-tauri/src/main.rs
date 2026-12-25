@@ -179,6 +179,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             // macOS delivers joplin:// URLs as events rather than argv. The
             // scheme is registered by the installer/bundle, not at runtime, so

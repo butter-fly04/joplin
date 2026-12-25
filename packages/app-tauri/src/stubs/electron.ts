@@ -5,6 +5,17 @@
 
 import * as nativeDialogs from '../dialogs';
 import { onContextMenuEvent, offContextMenuEvent, setMenuBarVisibility } from './menu';
+import { readClipboardText, writeClipboardText } from '../native-clipboard';
+import {
+	copySelectionToClipboard,
+	cutSelectionToClipboard,
+	deleteEdit,
+	pasteToFocusedElement,
+	redoEdit,
+	replaceMisspellingInFocused,
+	selectAllInFocused,
+	undoEdit,
+} from './edit-actions';
 
 type Handler = (...args: any[]) => void;
 
@@ -83,6 +94,23 @@ const makeWebContents = (): any => ({
 	},
 	send: () => undefined,
 	setZoomFactor: () => undefined,
+	// Electron's native editing commands. Paste/copy/cut go through the Rust
+	// clipboard plugin: WebKitGTK disables the Web Clipboard read API and
+	// execCommand('paste'), so the default DOM commands cannot work here.
+	paste: () => {
+		void pasteToFocusedElement().catch((error) => console.error('webContents.paste failed', error));
+	},
+	copy: () => {
+		void copySelectionToClipboard().catch((error) => console.error('webContents.copy failed', error));
+	},
+	cut: () => {
+		void cutSelectionToClipboard().catch((error) => console.error('webContents.cut failed', error));
+	},
+	undo: () => undoEdit(),
+	redo: () => redoEdit(),
+	selectAll: () => selectAllInFocused(),
+	delete: () => deleteEdit(),
+	replaceMisspelling: (suggestion: string) => replaceMisspellingInFocused(suggestion),
 	openDevTools: () => undefined,
 	closeDevTools: () => undefined,
 	isDestroyed: () => true,
@@ -190,9 +218,9 @@ export const shell = {
 
 export const clipboard = {
 	writeText: async (text: string) => {
-		await globalThis.navigator.clipboard.writeText(text);
+		await writeClipboardText(text);
 	},
-	readText: async () => globalThis.navigator.clipboard.readText().catch(() => ''),
+	readText: async () => readClipboardText(),
 	write: async (_data: any) => undefined,
 	read: async (_format?: string) => '',
 	availableFormats: async () => ['text/plain'],
