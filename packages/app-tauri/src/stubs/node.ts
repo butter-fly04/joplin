@@ -16,11 +16,22 @@ const makeFn = (name: string) => {
 
 // ---- events ------------------------------------------------------------
 export class EventEmitter {
-	private listeners_ = new Map<string, Function[]>();
+	private listeners_: Map<string, Function[]>;
+
+	// Legacy-style inheritance (for example xml2js's CoffeeScript helper)
+	// inherits EventEmitter.prototype without calling this constructor. Node's
+	// EventEmitter tolerates that by creating its listener map lazily, so do
+	// the same here instead of relying on a class field initializer.
+	private getListeners_(): Map<string, Function[]> {
+		if (!this.listeners_) this.listeners_ = new Map();
+		return this.listeners_;
+	}
+
 	public on(event: string, handler: Function) {
-		const list = this.listeners_.get(event) ?? [];
+		const listeners = this.getListeners_();
+		const list = listeners.get(event) ?? [];
 		list.push(handler);
-		this.listeners_.set(event, list);
+		listeners.set(event, list);
 		return this;
 	}
 	public addListener(event: string, handler: Function) {
@@ -29,50 +40,55 @@ export class EventEmitter {
 	public once(event: string, handler: Function) {
 		const wrapper = (...args: any[]) => {
 			this.off(event, wrapper);
-			(handler as any)(...args);
+			(handler as any).apply(this, args);
 		};
 		return this.on(event, wrapper);
 	}
 	public off(event: string, handler?: Function) {
-		if (!handler) this.listeners_.delete(event);
-		else this.listeners_.set(event, (this.listeners_.get(event) ?? []).filter((h) => h !== handler));
+		const listeners = this.getListeners_();
+		if (!handler) listeners.delete(event);
+		else listeners.set(event, (listeners.get(event) ?? []).filter((h) => h !== handler));
 		return this;
 	}
 	public removeListener(event: string, handler?: Function) {
 		return this.off(event, handler);
 	}
 	public removeAllListeners(event?: string) {
-		if (event) this.listeners_.delete(event);
-		else this.listeners_.clear();
+		const listeners = this.getListeners_();
+		if (event) listeners.delete(event);
+		else listeners.clear();
 		return this;
 	}
 	public emit(event: string, ...args: any[]) {
 		// Copy first: `once` wrappers remove themselves while we iterate.
-		const list = [...(this.listeners_.get(event) ?? [])];
-		for (const h of list) (h as any)(...args);
+		// Like Node's EventEmitter, invoke listeners with `this` set to the
+		// emitter (xml2js and other legacy listeners rely on it).
+		const list = [...(this.getListeners_().get(event) ?? [])];
+		for (const h of list) (h as any).apply(this, args);
 		return list.length > 0;
 	}
 	public listeners(event: string) {
-		return [...(this.listeners_.get(event) ?? [])];
+		return [...(this.getListeners_().get(event) ?? [])];
 	}
 	public rawListeners(event: string) {
 		return this.listeners(event);
 	}
 	public eventNames() {
-		return [...this.listeners_.keys()];
+		return [...this.getListeners_().keys()];
 	}
 	public getMaxListeners() {
 		return 10;
 	}
 	public prependListener(event: string, handler: Function) {
-		this.listeners_.set(event, [handler, ...(this.listeners_.get(event) ?? [])]);
+		const listeners = this.getListeners_();
+		listeners.set(event, [handler, ...(listeners.get(event) ?? [])]);
 		return this;
 	}
 	public setMaxListeners(_n: number) {
 		return this;
 	}
 	public listenerCount(event: string) {
-		return (this.listeners_.get(event) ?? []).length;
+		return (this.getListeners_().get(event) ?? []).length;
 	}
 }
 
