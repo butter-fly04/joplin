@@ -85,10 +85,23 @@ const toolbarButtonUtils = new ToolbarButtonUtils(CommandService.instance());
 // Load only the editor that is actually displayed. The Tauri renderer splits
 // these into separate chunks; on desktop they still resolve asynchronously,
 // with the same component types and forwarded refs as the static imports.
-const TinyMCE = React.lazy(() => import('./NoteBody/TinyMCE/TinyMCE'));
-const CodeMirror6 = React.lazy(() => import('./NoteBody/CodeMirror/v6/CodeMirror'));
-const CodeMirror5 = React.lazy(() => import('./NoteBody/CodeMirror/v5/CodeMirror'));
-const WhiteboardEditor = React.lazy(() => import('./NoteBody/WhiteboardEditor/WhiteboardEditor'));
+// The helper unwraps the CommonJS namespace esbuild can produce for split
+// chunks, so React.lazy always receives `{ default: Component }`.
+const lazyEditor = <T extends React.ComponentType<any>>(loader: () => Promise<{ default: T }>) => {
+	return React.lazy(async () => {
+		const ns = await loader();
+		const cjsExports = (ns as any)?.default;
+		if (cjsExports && typeof cjsExports === 'object' && cjsExports.__esModule) {
+			return cjsExports as { default: T };
+		}
+		return ns;
+	});
+};
+
+const TinyMCE = lazyEditor(() => import('./NoteBody/TinyMCE/TinyMCE'));
+const CodeMirror6 = lazyEditor(() => import('./NoteBody/CodeMirror/v6/CodeMirror'));
+const CodeMirror5 = lazyEditor(() => import('./NoteBody/CodeMirror/v5/CodeMirror'));
+const WhiteboardEditor = lazyEditor(() => import('./NoteBody/WhiteboardEditor/WhiteboardEditor'));
 
 const onDragOver: React.DragEventHandler = event => event.preventDefault();
 let editorIdCounter = 0;

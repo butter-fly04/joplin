@@ -108,6 +108,20 @@ const reportFatal = async (label: string, detail: unknown) => {
 	void reportFatal('unhandledrejection', event?.reason ?? 'unknown rejection');
 });
 
+// esbuild's ESM output with code splitting emits CommonJS modules as chunks
+// that only do `export default require(...)`. Unlike the single-file bundle,
+// `default` is then the whole `module.exports` object (and named exports are
+// not copied onto the namespace). @joplin packages are compiled to CommonJS
+// with `__esModule`, so unwrap them to keep `.default` and named imports
+// working for every dynamically loaded module.
+const interopNamespace = <T>(ns: T): T => {
+	const cjsExports = (ns as any)?.default;
+	if (cjsExports && (typeof cjsExports === 'object' || typeof cjsExports === 'function') && cjsExports.__esModule) {
+		return cjsExports as T;
+	}
+	return ns;
+};
+
 async function main() {
 	bootLog('renderer main() entered');
 	const paths = await invoke<AppPaths>('app_paths');
@@ -180,20 +194,20 @@ async function main() {
 	(globalThis as any).__joplinTauriBridgeData = data;
 
 	// ---- dynamic imports from here on (bridge must be in place) ----
-	const shim = (await import('@joplin/lib/shim')).default;
+	const shim = interopNamespace(await import('@joplin/lib/shim')).default;
 	bootLog('import shim ok');
 
 	// Assign a preliminary FS driver BEFORE importing shim-init-tauri:
 	// evaluating that module's import graph must never observe the
 	// default shim.fsDriver() ("Not implemented: fsDriver"). The init
 	// function below replaces it with its own instance right after.
-	const { default: FsDriverTauri } = await import('@joplin/lib/fs-driver-tauri');
+	const { default: FsDriverTauri } = interopNamespace(await import('@joplin/lib/fs-driver-tauri'));
 	const prelimDriver = new FsDriverTauri((cmd: string, args?: Record<string, unknown>) => invoke(cmd, args));
 	shim.fsDriver_ = prelimDriver;
 	shim.fsDriver = () => prelimDriver;
 	bootLog('preliminary FS driver ok');
 
-	const { default: shimInitTauri } = await import('@joplin/lib/shim-init-tauri');
+	const { default: shimInitTauri } = interopNamespace(await import('@joplin/lib/shim-init-tauri'));
 	bootLog('import shim-init-tauri ok');
 
 	(window as any).React = React;
@@ -226,38 +240,38 @@ async function main() {
 	});
 	bootLog(`shimInitTauri ok, profile dir ready: ${profileDir}`);
 
-	const Logger = (await import('@joplin/utils/Logger')).default;
+	const Logger = interopNamespace(await import('@joplin/utils/Logger')).default;
 	Logger.fsDriver_ = fsDriver;
-	const Resource = (await import('@joplin/lib/models/Resource')).default;
+	const Resource = interopNamespace(await import('@joplin/lib/models/Resource')).default;
 	Resource.fsDriver_ = fsDriver;
-	const EncryptionService = (await import('@joplin/lib/services/e2ee/EncryptionService')).default;
+	const EncryptionService = interopNamespace(await import('@joplin/lib/services/e2ee/EncryptionService')).default;
 	EncryptionService.fsDriver_ = fsDriver;
-	const FileApiDriverLocal = (await import('@joplin/lib/file-api-driver-local')).default;
+	const FileApiDriverLocal = interopNamespace(await import('@joplin/lib/file-api-driver-local')).default;
 	FileApiDriverLocal.fsDriver_ = fsDriver;
 
-	const BaseItem = (await import('@joplin/lib/models/BaseItem')).default;
-	BaseItem.loadClass('Note', (await import('@joplin/lib/models/Note')).default);
-	BaseItem.loadClass('Folder', (await import('@joplin/lib/models/Folder')).default);
+	const BaseItem = interopNamespace(await import('@joplin/lib/models/BaseItem')).default;
+	BaseItem.loadClass('Note', interopNamespace(await import('@joplin/lib/models/Note')).default);
+	BaseItem.loadClass('Folder', interopNamespace(await import('@joplin/lib/models/Folder')).default);
 	BaseItem.loadClass('Resource', Resource);
-	BaseItem.loadClass('Tag', (await import('@joplin/lib/models/Tag')).default);
-	BaseItem.loadClass('NoteTag', (await import('@joplin/lib/models/NoteTag')).default);
-	BaseItem.loadClass('MasterKey', (await import('@joplin/lib/models/MasterKey')).default);
-	BaseItem.loadClass('Revision', (await import('@joplin/lib/models/Revision')).default);
+	BaseItem.loadClass('Tag', interopNamespace(await import('@joplin/lib/models/Tag')).default);
+	BaseItem.loadClass('NoteTag', interopNamespace(await import('@joplin/lib/models/NoteTag')).default);
+	BaseItem.loadClass('MasterKey', interopNamespace(await import('@joplin/lib/models/MasterKey')).default);
+	BaseItem.loadClass('Revision', interopNamespace(await import('@joplin/lib/models/Revision')).default);
 
-	const Setting = (await import('@joplin/lib/models/Setting')).default;
-	const { AppType } = await import('@joplin/lib/models/Setting');
+	const Setting = interopNamespace(await import('@joplin/lib/models/Setting')).default;
+	const { AppType } = interopNamespace(await import('@joplin/lib/models/Setting'));
 	bootLog('models imported');
 	Setting.setConstant('appId', bridge.appId());
 	Setting.setConstant('appType', AppType.Desktop);
 	Setting.setConstant('pluginAssetDir', `${paths.appDataDir}/pluginAssets`);
 
-	const { default: initLib } = await import('@joplin/lib/initLib');
+	const { default: initLib } = interopNamespace(await import('@joplin/lib/initLib'));
 	const logger = new Logger();
 	Logger.initializeGlobalLogger(logger);
 	initLib(logger);
 	bootLog('initLib ok');
 
-	const app = (await import('../../app-desktop/app')).default;
+	const app = interopNamespace(await import('../../app-desktop/app')).default;
 	bootLog('app module imported, calling start()');
 	const startResult = await app().start(bridge.processArgv());
 	bootLog(`app.start() returned: ${JSON.stringify(startResult ?? null)}`);
