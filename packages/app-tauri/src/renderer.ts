@@ -240,13 +240,6 @@ async function main() {
 	Setting.setConstant('appType', AppType.Desktop);
 	Setting.setConstant('pluginAssetDir', `${paths.appDataDir}/pluginAssets`);
 
-	try {
-		const pdfJs = await import('pdfjs-dist');
-		pdfJs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
-	} catch (error) {
-		console.warn('pdf.js unavailable in Phase 2 renderer:', error);
-	}
-
 	const { default: initLib } = await import('@joplin/lib/initLib');
 	const logger = new Logger();
 	Logger.initializeGlobalLogger(logger);

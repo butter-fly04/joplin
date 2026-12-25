@@ -121,7 +121,13 @@ await esbuild.build({
 	target: 'es2022',
 	format: 'iife',
 	sourcemap: true,
-	minify: false,
+	// Match app-desktop's production renderer bundle: the unminified bundle
+	// was ~32 MB, and WebKit keeps the parsed script plus its function/bytecode
+	// structures in the renderer process. Minifying (while keeping function
+	// names for stack traces) cuts that startup memory noticeably.
+	minify: true,
+	keepNames: true,
+	sourcesContent: false,
 	logLevel: 'info',
 	define: {
 		__dirname: '"."',
